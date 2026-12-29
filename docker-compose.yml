@@ -117,7 +117,7 @@ services:
     container_name: booktracker-nginx
     restart: unless-stopped
     ports:
-      - "8080:80"
+      - "${NGINX_PORT:-8080}:80"
     volumes:
       - /volume1/docker/booktracker/data/covers:/data/covers
       - /volume1/docker/booktracker/data/audio:/data/audio
