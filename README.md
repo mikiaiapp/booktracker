@@ -53,7 +53,7 @@ Para que BookTracker pueda "leer" y "pensar", necesita una llave de acceso:
 3.  **Repository URL:** Pega la URL de este proyecto de GitHub.
 4.  **Compose path:** `docker-compose.yml`.
 5.  **Variables de Entorno (Crucial):** Añade estas como mínimo (el detalle está en «Cuentas de usuario y envío de correo»):
-    *   `NGINX_PORT`: El puerto para entrar (ej: `8081`).
+    *   `NGINX_PORT`: El puerto para entrar (por defecto `8080`; ej.: `8081`).
     *   `SECRET_KEY`: Una clave aleatoria larga (**obligatoria**: sin ella la aplicación no arranca).
     *   `APP_URL`: La dirección pública de la app, con `https://` (se usa en los enlaces de los correos).
     *   El correo, para que los usuarios nuevos puedan verificar su cuenta: `SMTP_*` o `CENTRAL_EMAIL_*`.
