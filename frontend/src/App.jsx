@@ -54,8 +54,8 @@ export default function App() {
     if (!token) return
     try {
       const hoy = new Date().toISOString().slice(0, 10)
-      if (localStorage.getItem('years_day_v2') === hoy) return
-      localStorage.setItem('years_day_v2', hoy)
+      if (localStorage.getItem('years_day_v3') === hoy) return
+      localStorage.setItem('years_day_v3', hoy)
       analysisAPI.fillYears().catch(() => {})
     } catch {}
   }, [token])

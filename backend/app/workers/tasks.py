@@ -920,51 +920,89 @@ def fetch_shell_metadata(user_id: str, book_id: str):
 
 @celery_app.task(name="fill_years_task")
 def fill_years_task(user_id: str):
-    """Busca el año de publicación de los libros (y de las obras de las bibliografías) que no lo tienen."""
+    """
+    Completa lo que falta: año de publicación, carátula y sinopsis de los libros (fichas incluidas) y de las obras de las
+    bibliografías de los autores; y limpia las bibliografías sin unificar. Tolerante y lenta a propósito (las fuentes limitan).
+    """
     async def _fy():
-        from app.services.book_identifier import find_publication_year
+        from app.services.book_identifier import enrich_work, download_cover
+        from app.workers.queue_manager import _r
         async for db in get_user_db(user_id):
             books = (await db.execute(select(Book))).scalars().all()
             cache, n_books, n_bib = {}, 0, 0
+            r = _r()
 
-            async def year_of(title, author, isbn):
+            async def work(title, author, isbn):
                 k = (title or "").lower().strip() + "|" + (author or "").lower().strip()
                 if k not in cache:
-                    cache[k] = await find_publication_year(title, author, isbn)
-                    await asyncio.sleep(0.4)
+                    try:
+                        cache[k] = await enrich_work(title, author, isbn)
+                    except Exception as e:
+                        print(f"[ENRIQUECER] {title}: {e}")
+                        cache[k] = {}
+                    await asyncio.sleep(2)
                 return cache[k]
 
+            # 1) Libros y fichas: año, carátula y sinopsis que falten (se reintenta como mucho cada 3 días por libro)
             for b in books:
-                if getattr(b, "shared_by_user_id", None) is not None or b.year:
+                if getattr(b, "shared_by_user_id", None) is not None:
                     continue
-                y = await year_of(b.title, b.author, b.isbn)
-                if y:
-                    b.year = y
+                falta_portada = not b.cover_url and not b.cover_local
+                if b.year and not falta_portada and b.synopsis:
+                    continue
+                tried = f"btq:{user_id}:enr:{b.id}"
+                if r.get(tried):
+                    continue
+                r.set(tried, "1", ex=3 * 86400)
+                d = await work(b.title, b.author, b.isbn)
+                cambiado = False
+                if d.get("year") and not b.year:
+                    b.year, cambiado = d["year"], True
                     n_books += 1
+                if d.get("isbn") and not b.isbn:
+                    b.isbn, cambiado = d["isbn"], True
+                if not b.synopsis and d.get("synopsis"):
+                    b.synopsis, cambiado = d["synopsis"], True
+                if falta_portada and d.get("cover_url"):
+                    b.cover_url, cambiado = d["cover_url"], True
+                    try:
+                        local = await download_cover(d["cover_url"], os.path.join(settings.COVERS_DIR, user_id), b.id)
+                        if local:
+                            b.cover_local = local
+                    except Exception as e:
+                        print(f"[ENRIQUECER] Carátula de «{b.title}»: {e}")
+                if cambiado:
                     await db.commit()
-            # Obras de las bibliografías sin año (una vez por autor)
+
+            # 2) Obras de las bibliografías: carátula, sinopsis y año que falten (como mucho 25 por autor y pasada)
             hechos = set()
             for b in books:
                 bib = b.author_bibliography
                 if not bib or (b.author or "").lower() in hechos:
                     continue
                 hechos.add((b.author or "").lower())
-                cambiado = False
-                nueva = []
+                cambiado, nueva, intentos = False, [], 0
                 for e in bib:
-                    if isinstance(e, dict) and not e.get("year") and e.get("title"):
-                        y = await year_of(e["title"], b.author, e.get("isbn"))
-                        if y:
-                            e = {**e, "year": y}
-                            cambiado = True
+                    if (isinstance(e, dict) and e.get("title") and not (e.get("year") and e.get("cover_url") and e.get("synopsis"))
+                            and intentos < 25 and not r.get(f"btq:{user_id}:enrb:{(b.author or '').lower()}|{e['title'].lower()}")):
+                        r.set(f"btq:{user_id}:enrb:{(b.author or '').lower()}|{e['title'].lower()}", "1", ex=7 * 86400)
+                        intentos += 1
+                        d = await work(e["title"], b.author, e.get("isbn"))
+                        nuevo = dict(e)
+                        for k in ("year", "cover_url", "synopsis", "isbn"):
+                            if d.get(k) and not nuevo.get(k):
+                                nuevo[k] = d[k]
+                                cambiado = True
+                        if nuevo.get("year") and not e.get("year"):
                             n_bib += 1
+                        e = nuevo
                     nueva.append(e)
                 if cambiado:
                     for same in books:
                         if (same.author or "").lower() == (b.author or "").lower():
                             same.author_bibliography = nueva
                     await db.commit()
-            print(f"[AÑO] Años de publicación encontrados: {n_books} libros, {n_bib} obras de bibliografías")
+            print(f"[ENRIQUECER] Libros completados: {n_books}; obras de bibliografías con año nuevo: {n_bib}")
 
             # Bibliografías con obras aún sin unificar (ediciones y traducciones frente a tu biblioteca)
             from app.services.biblio_dedupe import reconcile

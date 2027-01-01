@@ -4,6 +4,9 @@
 
 ## [2.12.0] - 2027-01-01
 
+### 🖼️ Datos que faltan (carátula, sinopsis y año)
+- Una tarea diaria (al abrir la app) completa **año de publicación, carátula y sinopsis** de los libros y fichas que no los tienen y de las **obras de las bibliografías de los autores**, con Open Library, Apple Books (ebooks en español) y Google Books (con espera si limita). Las tiendas online (Amazon, TodosTusLibros) bloquean las consultas desde el servidor y no se usan aquí. Limpia el título de búsqueda (punto final, repetición bilingüe). Si no hay coincidencia segura de título y autor, no se rellena nada.
+
 ### 🔈 Qué libro suena
 - **Altavoz intermitente sobre la portada** del libro que está sonando (lecturas o podcast) en la biblioteca, incluso si estás en otra pantalla (`utils/nowPlaying.js`, `utils/audioHost.js`).
 

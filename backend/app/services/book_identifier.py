@@ -998,3 +998,152 @@ async def find_publication_year(title: str, author: Optional[str] = None, isbn: 
         except Exception as e:
             print(f"[AÑO] Google Books «{title}»: {e}")
     return None
+
+
+def search_title(title: str) -> str:
+    """Título limpio para buscar: sin punto final y sin la repetición bilingüe («Elena Blanco. El origen Elena Blanco. The beginning»)."""
+    t = re.sub(r"\s+", " ", (title or "")).strip().strip(".").strip()
+    words = t.split(" ")
+    if len(words) >= 6:
+        first = " ".join(words[:2]).lower()
+        for i in range(3, len(words) - 1):
+            if " ".join(words[i:i + 2]).lower() == first:
+                t = " ".join(words[:i]).strip().rstrip(".")
+                break
+    return t
+
+
+async def enrich_work(title: str, author: Optional[str] = None, isbn: Optional[str] = None) -> dict:
+    """
+    Carátula, sinopsis y año de publicación de una obra (para bibliografías y fichas sin datos). Fuentes abiertas y
+    tolerantes: Open Library, Apple Books (iTunes Search, ebooks en español) y Google Books (con espera si limita).
+    Devuelve {cover_url?, synopsis?, year?, isbn?}; solo lo que encuentra con título y autor coincidentes.
+    """
+    from app.services.biblio_dedupe import title_key
+    import datetime as _dt
+    title = search_title(title)
+    limite = _dt.date.today().year + 1
+    wanted = title_key(title)
+    last = ""
+    if author:
+        partes = [w for w in re.sub(r"[^a-záéíóúñü ]", " ", author.lower()).split() if len(w) > 2]
+        last = partes[-1] if partes else ""
+
+    def same(t: str) -> bool:
+        k = title_key(t or "")
+        return bool(k) and (k == wanted or (len(wanted) > 6 and (wanted in k or k in wanted)))
+
+    def author_ok(names) -> bool:
+        return not last or any(last in (n or "").lower() for n in (names or []))
+
+    years, covers, synopses, isbns = [], [], [], []
+
+    def add_year(y):
+        try:
+            y = int(str(y)[:4])
+        except Exception:
+            return
+        if 1400 <= y <= limite:
+            years.append(y)
+
+    def plain(html_text: str) -> str:
+        t = re.sub(r"<[^>]+>", " ", html_text or "")
+        return re.sub(r"\s+", " ", t).strip()
+
+    async with httpx.AsyncClient(timeout=20, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0"}) as c:
+        # Open Library
+        try:
+            q = f"https://openlibrary.org/search.json?title={quote(title)}&limit=8&fields=title,author_name,first_publish_year,cover_i,isbn"
+            if author:
+                q += f"&author={quote(author)}"
+            r = await c.get(q)
+            if r.status_code == 200:
+                for d in r.json().get("docs", []):
+                    if same(d.get("title", "")) and author_ok(d.get("author_name")):
+                        add_year(d.get("first_publish_year"))
+                        if d.get("cover_i"):
+                            covers.append(f"https://covers.openlibrary.org/b/id/{d['cover_i']}-L.jpg")
+                        if d.get("isbn"):
+                            isbns.append(d["isbn"][0])
+        except Exception as e:
+            print(f"[ENRIQUECER] Open Library «{title}»: {e}")
+        # Apple Books (ebooks en español)
+        try:
+            r = await c.get("https://itunes.apple.com/search", params={"term": f"{title} {author or ''}".strip(), "media": "ebook", "country": "es", "limit": 10})
+            if r.status_code == 200:
+                ity = []
+                for d in r.json().get("results", []):
+                    if same(d.get("trackName", "")) and author_ok([d.get("artistName", "")]):
+                        if d.get("releaseDate"):
+                            try:
+                                ity.append(int(d["releaseDate"][:4]))
+                            except Exception:
+                                pass
+                        if d.get("artworkUrl100"):
+                            covers.append(re.sub(r"/\d+x\d+(bb)?\.", "/600x600bb.", d["artworkUrl100"]))
+                        desc = plain(d.get("description", ""))
+                        if len(desc) >= 80:
+                            synopses.append(desc[:900])
+                if ity and not years:      # la fecha de la edición digital es un último recurso para el año
+                    add_year(min(ity))
+        except Exception as e:
+            print(f"[ENRIQUECER] Apple Books «{title}»: {e}")
+        # Google Books: solo si aún falta algo; con una espera si limita
+        if not (years and covers and synopses):
+            try:
+                qs = [f"isbn:{isbn}"] if isbn else []
+                qs.append(f"intitle:{title}" + (f"+inauthor:{author}" if author else ""))
+                for qq in qs:
+                    r = await c.get("https://www.googleapis.com/books/v1/volumes", params={"q": qq, "maxResults": 15})
+                    if r.status_code == 429:
+                        await asyncio.sleep(6)
+                        r = await c.get("https://www.googleapis.com/books/v1/volumes", params={"q": qq, "maxResults": 15})
+                    if r.status_code != 200:
+                        continue
+                    for it in r.json().get("items", []):
+                        info = it.get("volumeInfo", {})
+                        if not same(info.get("title", "")) or not author_ok(info.get("authors")):
+                            continue
+                        add_year(info.get("publishedDate", ""))
+                        links = info.get("imageLinks") or {}
+                        for key in ("large", "medium", "small", "thumbnail"):
+                            if links.get(key):
+                                covers.append(links[key].replace("http://", "https://").replace("zoom=2", "zoom=1"))
+                                break
+                        if len(info.get("description", "")) >= 80:
+                            synopses.append(plain(info["description"])[:900])
+                    if years or covers or synopses:
+                        break
+            except Exception as e:
+                print(f"[ENRIQUECER] Google Books «{title}»: {e}")
+
+    # Sin carátula pero con ISBN: Open Library y Apple Books por ISBN
+    if not covers and (isbns or isbn):
+        code = re.sub(r"[^0-9Xx]", "", (isbn or isbns[0]))
+        try:
+            async with httpx.AsyncClient(timeout=15, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0"}) as c2:
+                u = f"https://covers.openlibrary.org/b/isbn/{code}-L.jpg?default=false"
+                r = await c2.get(u)
+                if r.status_code == 200 and len(r.content) > 2000:
+                    covers.append(u)
+                else:
+                    r = await c2.get("https://itunes.apple.com/lookup", params={"isbn": code, "country": "es"})
+                    for d in (r.json().get("results", []) if r.status_code == 200 else []):
+                        if d.get("artworkUrl100"):
+                            covers.append(re.sub(r"/\d+x\d+(bb)?\.", "/600x600bb.", d["artworkUrl100"]))
+                            if len(plain(d.get("description", ""))) >= 80 and not synopses:
+                                synopses.append(plain(d["description"])[:900])
+                            break
+        except Exception as e:
+            print(f"[ENRIQUECER] Carátula por ISBN «{title}»: {e}")
+
+    out = {}
+    if years:
+        out["year"] = min(years)
+    if covers:
+        out["cover_url"] = covers[0]
+    if synopses:
+        out["synopsis"] = max(synopses, key=len)
+    if isbns:
+        out["isbn"] = isbns[0]
+    return out

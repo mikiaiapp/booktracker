@@ -129,3 +129,11 @@ class SinIA(unittest.TestCase):
     def test_frase_como_titulo_se_descarta(self):
         largo = "El nombre de Carmen Mola es un seudónimo de Themaldini, una productora literaria, y este libro no forma parte de su obra canónica"
         self.assertEqual(len(bd.dedupe([{"title": largo}, {"title": "El clan"}])), 1)
+
+
+class TituloDeBusqueda(unittest.TestCase):
+    def test_quita_punto_final_y_repeticion_bilingue(self):
+        from app.services.book_identifier import search_title
+        self.assertEqual(search_title("EL AÑO DEL CERDO."), "EL AÑO DEL CERDO")
+        self.assertEqual(search_title("ELENA BLANCO. EL ORIGEN ELENA BLANCO. THE BEGINNING"), "ELENA BLANCO. EL ORIGEN")
+        self.assertEqual(search_title("La novia gitana"), "La novia gitana")
