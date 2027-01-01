@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Header, Request, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from pydantic import BaseModel
@@ -121,7 +122,16 @@ async def shortcut_upload(
     authorization: str = Header(""),
     global_db: AsyncSession = Depends(get_global_db),
 ):
-    """Alta de un libro desde el atajo del iPhone (hoja de compartir)."""
+    """Alta de un libro desde el atajo del iPhone (hoja de compartir).
+    La respuesta lleva siempre «mensaje», que el atajo enseña tal cual."""
+    try:
+        result = await _shortcut_register(data, authorization, global_db)
+    except HTTPException as e:
+        return JSONResponse({"detail": e.detail, "mensaje": e.detail}, status_code=e.status_code)
+    return {**result, "mensaje": "Libro añadido a BookTracker ✅"}
+
+
+async def _shortcut_register(data: ShortcutUpload, authorization: str, global_db: AsyncSession):
     user = None
     token = authorization.removeprefix("Bearer ").strip()
     if token:

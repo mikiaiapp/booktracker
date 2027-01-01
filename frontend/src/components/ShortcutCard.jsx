@@ -15,8 +15,8 @@ Configuración del atajo: que aparezca en la hoja de Compartir («Mostrar en la 
    - Cabeceras: «Authorization» = Bearer ${token} y «Content-Type» = application/json
    - Cuerpo de la solicitud: JSON con dos campos de tipo texto: «filename» = la variable «Nombre» y «base64Data» = la variable «Archivo».
 4. «Obtener diccionario de» el contenido de la URL.
-5. «Obtener valor del diccionario» con la clave «id» y guárdalo en una variable «Id».
-6. «Si» «Id» tiene algún valor: «Abrir URL» ${window.location.origin}/book/ seguido de «Id», para ver la ficha del libro. «Si no»: «Obtener valor del diccionario» (del paso 4) con la clave «detail» y «Mostrar notificación» con el título «BookTracker» y ese valor como cuerpo. Termina el «Si».
+5. «Obtener valor del diccionario» con la clave «mensaje».
+6. «Mostrar notificación» con el título «BookTracker» y ese valor como cuerpo.
 
 No pidas más confirmaciones y no añadas más acciones.`
 
