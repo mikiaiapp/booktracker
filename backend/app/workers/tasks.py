@@ -879,7 +879,7 @@ def reidentify_author_task(user_id: str, author_name: str):
                 from app.services.biblio_dedupe import reconcile
                 from app.services.ai_analyzer import _call_ai
                 try:
-                    limpia = await reconcile(stored, [b.title for b in books], author_name, _call_ai, api_keys=keys)
+                    limpia = await reconcile(stored, [b.title for b in books], author_name, _call_ai, api_keys=keys, status={"ok": True})
                     if limpia:
                         for b in books: b.author_bibliography = limpia
                         await db.commit()
@@ -965,4 +965,27 @@ def fill_years_task(user_id: str):
                             same.author_bibliography = nueva
                     await db.commit()
             print(f"[AÑO] Años de publicación encontrados: {n_books} libros, {n_bib} obras de bibliografías")
+
+            # Bibliografías con obras aún sin unificar (ediciones y traducciones frente a tu biblioteca)
+            from app.services.biblio_dedupe import reconcile
+            from app.services.ai_analyzer import _call_ai
+            keys = await _get_user_api_keys(user_id)
+            vistos = set()
+            for b in books:
+                a = (b.author or "").lower()
+                bib = b.author_bibliography
+                if not bib or a in vistos or all(isinstance(e, dict) and e.get("rc") for e in bib):
+                    continue
+                vistos.add(a)
+                mios = [x.title for x in books if (x.author or "").lower() == a]
+                st = {"ok": True}
+                try:
+                    limpia = await reconcile(bib, mios, b.author, _call_ai, api_keys=keys, status=st)
+                    if limpia:
+                        for x in books:
+                            if (x.author or "").lower() == a:
+                                x.author_bibliography = limpia
+                        await db.commit()
+                except Exception as e:
+                    print(f"[WORKER] Limpieza de la bibliografía de {b.author}: {e}")
     return run_async(_fy())

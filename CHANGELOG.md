@@ -4,6 +4,10 @@
 
 ## [2.12.0] - 2027-01-01
 
+### 📚 Bibliografía (segunda pasada)
+- Las obras casi idénticas a un libro de tu biblioteca (p. ej. «La núvia gitana» / «La novia gitana») se ocultan sin necesidad de IA; las demás traducciones («La fiancée gitane», «La Xarxa Porpra») se unen con IA en la limpieza diaria (solo se da por hecha si la IA respondió; si no, se reintenta).
+- Se descartan las «frases» que se colaron como título (p. ej. «El nombre de Carmen Mola es un seudónimo…») y se desactiva la traducción título a título, que era la que las producía.
+
 ### 🔊 Escucha
 - **El audio ya no se para al cambiar de menú dentro de la app** (Biblioteca, Autores, Amigos…): los elementos de audio viven fuera de la pantalla del libro; al volver al libro se recupera el estado de los botones. Si el apartado que suena termina mientras estás en otra pantalla, la lectura continua sigue con el siguiente. Al abrir otro libro, el audio del anterior sigue hasta que inicies otro.
 - **Punto de lectura**: mientras suena la sinopsis, el autor, el resumen global o un capítulo, la frase que se lee se marca con fondo amarillo y la pantalla la sigue (posición aproximada, repartida por caracteres según el avance del audio).

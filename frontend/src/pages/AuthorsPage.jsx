@@ -225,7 +225,20 @@ export default function AuthorsPage() {
   const itemTitles = (item) => typeof item === 'string' ? [item] : [item.title, ...(item.aliases || [])]
   const itemIsbns = (item) => typeof item === 'string' ? [] : [item.isbn, ...(item.isbns || [])].map(isbn13).filter(Boolean)
 
-  // Comprueba si una obra de la bibliografía ya está en la app (por ISBN, título o sus alias/traducciones)
+  // Distancia de edición normalizada (0 = iguales): «la núvia gitana» ≈ «la novia gitana»
+  const editDist = (a, b) => {
+    const m = a.length, n = b.length
+    if (!m || !n) return 1
+    let prev = Array.from({ length: n + 1 }, (_, j) => j)
+    for (let i = 1; i <= m; i++) {
+      const cur = [i]
+      for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+      prev = cur
+    }
+    return prev[n] / Math.max(m, n)
+  }
+
+  // Comprueba si una obra de la bibliografía ya está en la app (por ISBN, título, alias/traducciones o título casi idéntico)
   const isAlreadyInApp = (item, books) => {
     const isbns = new Set(itemIsbns(item))
     const titles = new Set(itemTitles(item).map(normTitle).filter(Boolean))
@@ -233,7 +246,9 @@ export default function AuthorsPage() {
       const bi = isbn13(b.isbn)
       if (bi && isbns.has(bi)) return true
       const bt = normTitle(b.title || '')
-      return bt && titles.has(bt)
+      if (!bt) return false
+      if (titles.has(bt)) return true
+      return bt.length >= 8 && [...titles].some(t => t.length >= 8 && !/\d/.test(t + bt) && editDist(t, bt) <= 0.12)
     })
   }
 
@@ -265,7 +280,7 @@ export default function AuthorsPage() {
     const byIsbn = new Map()
     for (const raw of list || []) {
       const item = typeof raw === 'string' ? { title: raw } : raw
-      if (!item?.title || !item.title.trim()) continue
+      if (!item?.title || !item.title.trim() || item.title.length > 110) continue   // vacío o una frase explicativa colada como título
       const keys = itemTitles(item).map(normTitle).filter(Boolean)
       const isbns = itemIsbns(item)
       const hit = keys.map(k => byKey.get(k)).find(Boolean) || isbns.map(i => byIsbn.get(i)).find(Boolean)

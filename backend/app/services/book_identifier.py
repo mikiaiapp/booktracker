@@ -821,7 +821,7 @@ async def get_author_bibliography(author_name: str, api_keys: dict = None, on_st
                 on_step(f"Bibliografía del autor: título {hechos} de {min(len(entries), 15)}…")
             # Solo intentamos normalizar si no parece español y es un título corto
             # para no gastar tokens en libros que ya están bien.
-            if ia_disponible and entry.get("lang") != "es" and len(entry["title"]) < 100:
+            if False and ia_disponible and entry.get("lang") != "es" and len(entry["title"]) < 100:   # desactivado: las traducciones se unen después con biblio_dedupe
                 try:
                     entry["title"] = await _spanish_title_for(entry["title"], author_name)
                 except Exception as e:

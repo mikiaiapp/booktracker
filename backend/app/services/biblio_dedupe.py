@@ -15,6 +15,7 @@ import json
 import re
 import unicodedata
 
+MAX_TITULO = 110
 _EDICION = re.compile(
     r"\b(nueva|nuevo|segunda|tercera|primera|edici[oó]n|edicion|ed\.|ilustrad[ao]|bolsillo|especial|"
     r"aniversario|revisad[ao]|ampliad[ao]|definitiv[ao]|edition|edizione|edition|tapa (dura|blanda)|"
@@ -99,7 +100,7 @@ def dedupe(entries: list) -> list:
     for e in entries:
         e = dict(e)
         key = title_key(e.get("title", ""))
-        if not key:
+        if not key or len(e.get("title", "")) > MAX_TITULO:   # vacío o una frase explicativa colada como título
             continue
         hit = by_key.get(key)
         if hit is None:
@@ -131,7 +132,7 @@ def _json_from(text: str):
         return None
 
 
-async def cluster_with_ai(entries: list, author: str, call_ai, api_keys=None, chunk: int = 80, on_step=None) -> list:
+async def cluster_with_ai(entries: list, author: str, call_ai, api_keys=None, chunk: int = 80, on_step=None, status: dict = None) -> list:
     """
     Nivel 2: une traducciones y títulos distintos de la misma obra. `call_ai(system, user, max_tokens, api_keys)`
     devuelve (texto, modelo). Ante cualquier fallo devuelve las entradas tal cual.
@@ -162,6 +163,8 @@ async def cluster_with_ai(entries: list, author: str, call_ai, api_keys=None, ch
             )
         except Exception as e:
             print(f"Bibliografía: sin IA para unir traducciones ({e})")
+            if status is not None:
+                status["ok"] = False
             result.extend(part)
             continue
         data = _json_from(texto) or {}
@@ -196,7 +199,12 @@ async def cluster_with_ai(entries: list, author: str, call_ai, api_keys=None, ch
     return dedupe(result)   # una pasada final: el título canónico puede coincidir con otra entrada
 
 
-async def reconcile(entries: list, library_titles: list, author: str, call_ai, api_keys=None, on_step=None) -> list:
+def _parecido(a: str, b: str) -> float:
+    import difflib
+    return difflib.SequenceMatcher(None, a, b).ratio()
+
+
+async def reconcile(entries: list, library_titles: list, author: str, call_ai, api_keys=None, on_step=None, status: dict = None) -> list:
     """
     Bibliografía limpia frente a la biblioteca del usuario: une ediciones y traducciones (también con los títulos de los libros
     que ya tiene, para que «La núvia gitana» o «La fiancée gitane» cuelguen de «La novia gitana»). Los libros de la biblioteca sin
@@ -204,10 +212,26 @@ async def reconcile(entries: list, library_titles: list, author: str, call_ai, a
     """
     lib = [{"title": t, "_libonly": True} for t in (library_titles or []) if t and t.strip()]
     todo = dedupe(list(entries) + lib)
-    todo = await cluster_with_ai(todo, author, call_ai, api_keys=api_keys, on_step=on_step)
+    # Sin IA: títulos casi idénticos a uno de la biblioteca (p. ej. «La núvia gitana» / «La novia gitana»)
+    libs = [e for e in todo if e.get("_libonly")]
+    ids_lib = {id(e) for e in libs}
+    resto = []
+    for e in todo:
+        if id(e) not in ids_lib:
+            k = title_key(e["title"])
+            cand = next((l for l in libs if len(k) >= 8 and _numeros(l["title"]) == _numeros(e["title"])
+                         and _parecido(k, title_key(l["title"])) >= 0.88), None)
+            if cand:
+                _merge(cand, e)
+                continue
+        resto.append(e)
+    todo = await cluster_with_ai(resto, author, call_ai, api_keys=api_keys, on_step=on_step, status=status)
+    ok = status is None or status.get("ok", True)
     out = []
     for e in todo:
         if e.pop("_libonly", False):
             continue
+        if ok:
+            e["rc"] = 1      # ya unificada con la IA: no hace falta repetirlo cada día
         out.append(e)
     return out

@@ -69,8 +69,8 @@ if __name__ == "__main__":
 class ConBiblioteca(unittest.TestCase):
     def test_traducciones_cuelgan_del_libro_de_la_biblioteca(self):
         async def ai(system, user, max_tokens=0, api_keys=None):
-            # orden interno por clave: «fiancee gitane», «novia gitana», «nuvia gitana»
-            return '{"grupos":[{"ids":[1,2,3],"titulo":"La novia gitana"}]}', "m"
+            # «La núvia gitana» ya se une sin IA; la IA ve «fiancee gitane», «novia gitana» (biblioteca) y «veneno»
+            return '{"grupos":[{"ids":[1,2],"titulo":"La novia gitana"}]}', "m"
         bib = [{"title": "La núvia gitana"}, {"title": "La fiancée gitane"}, {"title": "El veneno"}]
         out = asyncio.run(bd.reconcile(bib, ["La novia gitana"], "X", ai))
         titulos = sorted(e["title"] for e in out)
@@ -112,3 +112,20 @@ class AnioDePublicacion(unittest.TestCase):
         finally:
             httpx.AsyncClient = orig
         self.assertEqual(y, 2023)
+
+
+class SinIA(unittest.TestCase):
+    def test_titulo_casi_identico_a_la_biblioteca_sin_ia(self):
+        async def ai(*a, **k):
+            raise RuntimeError("cuota")
+        st = {"ok": True}
+        out = asyncio.run(bd.reconcile([{"title": "La núvia gitana"}, {"title": "El veneno"}], ["La novia gitana"], "X", ai, status=st))
+        nov = [e for e in out if e["title"] == "La novia gitana"]
+        self.assertEqual(len(nov), 1)
+        self.assertIn("La núvia gitana", nov[0]["aliases"])
+        self.assertFalse(st["ok"])                       # la IA falló: se reintentará
+        self.assertFalse(any(e.get("rc") for e in out))
+
+    def test_frase_como_titulo_se_descarta(self):
+        largo = "El nombre de Carmen Mola es un seudónimo de Themaldini, una productora literaria, y este libro no forma parte de su obra canónica"
+        self.assertEqual(len(bd.dedupe([{"title": largo}, {"title": "El clan"}])), 1)
