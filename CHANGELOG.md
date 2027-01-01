@@ -6,6 +6,7 @@
 
 ### 📖 Resúmenes
 - **Resumen narrativo en lugar de análisis crítico**: cada capítulo cuenta qué ocurre (en orden, con nombres, lugares y el giro final) para poder recordar la lectura; solo un «Apunte:» final de una o dos frases. Sin valoraciones de tono ni simbolismos. Tamaño según el capítulo (80-400 palabras) y 3-8 hechos clave.
+- **Línea de tiempo**: muestra el resumen completo (antes lo cortaba a 200 caracteres y en cursiva) y, debajo, los «Hechos clave».
 - Las portadillas de parte («CUARTA PARTE», «LIBRO II») ya no se resumen.
 - Nuevo: rehacer los resúmenes de un libro (`POST /api/analysis/{id}/resummarize`) o de todos (`/resummarize-all`, botón en Ajustes → IA).
 

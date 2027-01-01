@@ -43,13 +43,12 @@ export default function InteractiveTimeline({ chapters }) {
                 <h4 className="item-title">{item.title}</h4>
                 
                 {item.summary && (
-                  <p className="item-summary-snippet">
-                    {item.summary.length > 200 ? item.summary.substring(0, 200) + '...' : item.summary}
-                  </p>
+                  <p className="item-summary-snippet">{item.summary}</p>
                 )}
 
                 {item.events.length > 0 && (
                   <div className="item-events-list">
+                    <span className="item-events-title">Hechos clave</span>
                     {item.events.map((event, ei) => (
                       <div key={ei} className="event-pill">
                         <Flag size={10} className="event-icon" />
@@ -161,7 +160,16 @@ export default function InteractiveTimeline({ chapters }) {
           color: var(--slate);
           line-height: 1.5;
           margin-bottom: 1.25rem;
-          font-style: italic;
+          white-space: pre-line;
+        }
+
+        .item-events-title {
+          width: 100%;
+          font-size: 0.7rem;
+          font-weight: 700;
+          letter-spacing: 0.06em;
+          text-transform: uppercase;
+          color: var(--mist);
         }
         
         .item-events-list {
