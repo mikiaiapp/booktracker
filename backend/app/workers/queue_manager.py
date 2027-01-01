@@ -92,7 +92,7 @@ def get_state(uid: str) -> dict:
         if d:
             infos[bid] = d
 
-    return {"paused": paused, "active": active, "queue": queue, "infos": infos}
+    return {"paused": paused, "active": active, "queue": queue, "infos": infos, "now": time.time()}
 
 
 def pause(uid: str):
@@ -175,13 +175,17 @@ def on_done(uid: str, book_id: str):
     _pump(uid)
 
 
-def update_progress(uid: str, book_id: str, phase, pct, msg: str = "", model: str = ""):
-    """Actualiza el progreso visible del libro activo. phase/pct/msg vacíos conservan lo anterior."""
+def update_progress(uid: str, book_id: str, phase, pct, msg: str = "", model: str = "", detail=None):
+    """
+    Actualiza el progreso visible del libro activo. phase/pct/msg vacíos conservan lo anterior.
+    `detail` es la línea de 'qué está haciendo ahora mismo' (un mensaje nuevo la borra si no se da).
+    """
     r = _r()
     # Asegurar que el libro se registra como activo (útil para disparos manuales)
     r.set(_ak(uid), book_id, ex=86400)
     key = _ik(uid, book_id)
     cur = r.hgetall(key) or {}
+    msg_given = bool(msg)
     if phase is None:
         phase = cur.get("phase", "")
     if pct is None:
@@ -190,7 +194,9 @@ def update_progress(uid: str, book_id: str, phase, pct, msg: str = "", model: st
         msg = cur.get("msg", "")
     if not model:
         model = cur.get("model", "")
-    _set_info(uid, book_id, phase, pct, msg, cur.get("title", ""), model=model)
+    if detail is None:
+        detail = cur.get("detail", "") if not msg_given else ""
+    _set_info(uid, book_id, phase, pct, msg, cur.get("title", ""), model=model, detail=detail)
 
 
 # ── Contadores de intentos (evitan bucles infinitos) ──────────────────────────
@@ -291,12 +297,12 @@ def _launch(uid: str, book_id: str, phases: list, title: str = "", force: bool =
             _set_info(uid, book_id, f"phase{first}", 5, f"Estación {first} iniciada…", title, task_id=res.id, model="")
 
 
-def _set_info(uid, book_id, phase, pct, msg, title="", task_id=None, model=""):
+def _set_info(uid, book_id, phase, pct, msg, title="", task_id=None, model="", detail=""):
     r = _r()
     mapping = {
         "phase": phase, "pct": str(pct),
         "msg": msg, "title": title, "ts": str(time.time()),
-        "model": model
+        "model": model, "detail": detail or ""
     }
     if task_id:
         mapping["task_id"] = task_id

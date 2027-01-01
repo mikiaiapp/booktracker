@@ -242,6 +242,17 @@ function QueuePanel({ onClose, books }) {
                     </div>
                     <MiniProgress pct={pct} phase={phase} />
                     <div className="queue-item-msg">{msg}</div>
+                    {info.detail && <div className="queue-item-detail">{info.detail}</div>}
+                    {(() => {
+                      const ago = Math.max(0, Math.round((state?.now || 0) - parseFloat(info.ts || 0)))
+                      if (!state?.now || !info.ts) return null
+                      const stale = ago > 120
+                      return (
+                        <div className={`queue-item-activity ${stale ? 'stale' : ''}`}>
+                          {stale ? `⚠ Sin novedades desde hace ${Math.floor(ago / 60)} min` : `● Activo · última actividad hace ${ago} s`}
+                        </div>
+                      )
+                    })()}
                   </div>
                 )
               })()}

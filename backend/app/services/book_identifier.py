@@ -16,11 +16,12 @@ from app.core.config import settings
 
 
 async def identify_book(file_path: str, file_type: str, fallback_title: str, covers_dir: Optional[str] = None,
-                        book_id: Optional[str] = None, api_keys: dict = None, on_stage=None) -> dict:
+                        book_id: Optional[str] = None, api_keys: dict = None, on_stage=None, on_step=None) -> dict:
     """
-    Identifica el libro. `on_stage(meta, etiqueta)` (async, opcional) se llama cada vez que hay datos
+    Identifica el libro. `on_step(texto)` (opcional, síncrona) cuenta qué se está haciendo en cada momento. `on_stage(meta, etiqueta)` (async, opcional) se llama cada vez que hay datos
     nuevos útiles (título, carátula, sinopsis…) para que se guarden al momento.
     """
+    if on_step: on_step("Leyendo metadatos y carátula del archivo…")
     hints = await extract_file_hints(file_path, file_type)
     title = hints.get("title") or fallback_title
     author = hints.get("author")
@@ -48,7 +49,7 @@ async def identify_book(file_path: str, file_type: str, fallback_title: str, cov
             await on_stage(meta, label)
 
     metadata = await search_book_metadata(title, author, api_keys=api_keys, on_stage=stage,
-                                          covers_dir=covers_dir, book_id=book_id, file_hints=hints)
+                                          covers_dir=covers_dir, book_id=book_id, file_hints=hints, on_step=on_step)
     if file_cover and not metadata.get("cover_local"):
         metadata["cover_local"] = file_cover
     return metadata
@@ -135,12 +136,14 @@ async def extract_file_hints(file_path: str, file_type: str) -> dict:
 
 async def search_book_metadata(title: str, author: Optional[str] = None, api_keys: dict = None, on_stage=None,
                                covers_dir: Optional[str] = None, book_id: Optional[str] = None,
-                               file_hints: Optional[dict] = None) -> dict:
+                               file_hints: Optional[dict] = None, on_step=None) -> dict:
+    step = on_step or (lambda _m: None)
     query = f"{title} {author or ''}".strip()
     metadata = {"title": title, "author": author}
     file_hints = file_hints or {}
 
     async with httpx.AsyncClient(timeout=20, follow_redirects=True) as client:
+        step("Buscando el libro en Open Library…")
         try:
             ol_data = await search_open_library(client, query)
             if ol_data:
@@ -148,6 +151,7 @@ async def search_book_metadata(title: str, author: Optional[str] = None, api_key
         except Exception as e:
             print(f"Open Library error: {e}")
 
+        step("Buscando el libro en Google Books…")
         try:
             gb_data = await search_google_books(client, query)
             if gb_data:
@@ -160,6 +164,7 @@ async def search_book_metadata(title: str, author: Optional[str] = None, api_key
         # Mejorar portada con Google Books zoom=2 si solo tenemos Open Library
         if metadata.get("cover_url") and "covers.openlibrary.org" in metadata["cover_url"]:
             # Intentar obtener portada de Google Books con mejor resolución
+            step("Buscando una carátula de mejor calidad…")
             try:
                 isbn = metadata.get("isbn")
                 title_q = metadata.get("title", title)
@@ -177,6 +182,7 @@ async def search_book_metadata(title: str, author: Optional[str] = None, api_key
 
         # Carátula online: se descarga ya para que la ficha la tenga cuanto antes
         if metadata.get("cover_url") and covers_dir and book_id:
+            step("Descargando la carátula…")
             try:
                 local = await download_cover(metadata["cover_url"], covers_dir, book_id)
                 if local:
@@ -186,6 +192,7 @@ async def search_book_metadata(title: str, author: Optional[str] = None, api_key
 
         # Sinopsis con la IA de Ajustes si falta o es muy corta
         if not metadata.get("synopsis") or len(metadata.get("synopsis", "")) < 200:
+            step("Redactando la sinopsis con la IA…")
             try:
                 from app.services.ai_analyzer import _call_ai
                 book_title = metadata.get("title") or title
@@ -216,6 +223,7 @@ Si no conoces este libro, responde solo: DESCONOCIDO."""
         author_name = metadata.get("author") or author
         if author_name:
             if not metadata.get("author_bio"):
+                step("Preparando la biografía del autor (Wikipedia + IA)…")
                 try:
                     bio_data = await search_wikipedia_author(client, author_name, api_keys=api_keys)
                     if bio_data:
@@ -227,8 +235,9 @@ Si no conoces este libro, responde solo: DESCONOCIDO."""
 
             author_name = metadata.get("author") or author
             if author_name:
+                step("Reuniendo la bibliografía del autor (Google Books y Open Library)…")
                 try:
-                    biblio = await get_author_bibliography(author_name, api_keys=api_keys)
+                    biblio = await get_author_bibliography(author_name, api_keys=api_keys, on_step=step)
                     if biblio:
                         metadata["author_bibliography"] = biblio
                 except Exception as e:
@@ -501,7 +510,7 @@ def _is_pack_or_collection(title: str) -> bool:
     return any(re.search(p, title, re.IGNORECASE) for p in patterns)
 
 
-async def get_author_bibliography(author_name: str, api_keys: dict = None) -> list:
+async def get_author_bibliography(author_name: str, api_keys: dict = None, on_step=None) -> list:
     """
     Obtiene bibliografía completa del autor combinando:
       - Google Books (paginado hasta 200 resultados, ES + sin filtro)
@@ -808,9 +817,14 @@ async def get_author_bibliography(author_name: str, api_keys: dict = None) -> li
     semaphore = _asyncio.Semaphore(3) # Reducir concurrencia para evitar 429
     ia_disponible = True  # al primer fallo de IA (p. ej. cuota) se deja de intentar en el resto
 
+    hechos = 0
+
     async def _process_entry(entry):
-        nonlocal ia_disponible
+        nonlocal ia_disponible, hechos
         async with semaphore:
+            hechos += 1
+            if on_step:
+                on_step(f"Bibliografía del autor: título {hechos} de {min(len(entries), 40)}…")
             # Solo intentamos normalizar si no parece español y es un título corto
             # para no gastar tokens en libros que ya están bien.
             if ia_disponible and entry.get("lang") != "es" and len(entry["title"]) < 100:

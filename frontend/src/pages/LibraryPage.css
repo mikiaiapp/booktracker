@@ -871,3 +871,16 @@
     flex-wrap: wrap;
   }
 }
+
+.queue-item-detail {
+  font-size: 0.74rem;
+  color: var(--ink, #555);
+  margin-top: 0.2rem;
+  line-height: 1.3;
+}
+.queue-item-activity {
+  font-size: 0.7rem;
+  margin-top: 0.25rem;
+  color: #10b981;
+}
+.queue-item-activity.stale { color: #d97706; font-weight: 600; }

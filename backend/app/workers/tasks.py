@@ -223,7 +223,8 @@ def process_book_phase1(self, user_id: str, book_id: str, chain: bool = True, fo
 
                 meta = await identify_book(book.file_path, book.file_type, book.title,
                                            os.path.join(settings.COVERS_DIR, user_id), book_id,
-                                           api_keys=keys, on_stage=save_stage)
+                                           api_keys=keys, on_stage=save_stage,
+                                           on_step=lambda m: update_progress(user_id, book_id, None, None, "", detail=m))
                 _apply_meta(book, meta)
                 book.phase1_done = True
                 book.status = "identified"
@@ -260,7 +261,8 @@ def process_book_phase2(self, user_id: str, book_id: str, chain: bool = True, fo
                         on_done(user_id, book_id)
                     return
 
-                update_progress(user_id, book_id, "phase2", 5, "F2: Detectando partes y capítulos...")
+                update_progress(user_id, book_id, "phase2", 5, "F2: Detectando partes y capítulos...",
+                                detail="Leyendo el índice del libro y extrayendo el texto de cada capítulo…")
                 struct = await parse_book_structure(book.file_path, book.file_type)
                 chapters = struct.get("chapters", [])
                 if not chapters:

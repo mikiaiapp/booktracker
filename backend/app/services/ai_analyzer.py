@@ -67,12 +67,12 @@ def _split_text(text: str, size: int) -> List[str]:
 
 
 def _ui_log(user_id, book_id, model, msg=None):
-    """Enseña en la UI qué modelo se está usando (sin pisar el mensaje de la fase)."""
+    """Enseña en la UI qué modelo se usa y qué hace ahora (sin pisar el mensaje de la fase)."""
     if not (user_id and book_id):
         return
     try:
         from app.workers.queue_manager import update_progress
-        update_progress(user_id, book_id, None, None, msg or "", model=model)
+        update_progress(user_id, book_id, None, None, "", model=model or "", detail=msg if msg is not None else None)
     except Exception as e:
         print(f"[IA] No se pudo actualizar el progreso: {e}")
 
@@ -325,6 +325,17 @@ def _quota_wait(err: str, prov: str) -> Tuple[int, bool]:
     return max(wait, 30 if prov == "groq" else 60) + 2, daily
 
 
+async def _heartbeat(user_id, book_id, model):
+    """Mientras el modelo piensa, renueva el aviso cada 5 s para que se vea que no está parado."""
+    t0 = time.time()
+    try:
+        while True:
+            await asyncio.sleep(5)
+            _ui_log(user_id, book_id, model, f"Esperando la respuesta de {model}… {int(time.time() - t0)} s")
+    except asyncio.CancelledError:
+        pass
+
+
 async def _call_ai(system: str, user: str, max_tokens: int = 2000, is_fast_task: bool = False,
                    api_keys: dict = None, skip_fallback: bool = False,
                    user_id: str = None, book_id: str = None) -> Tuple[str, str]:
@@ -343,10 +354,13 @@ async def _call_ai(system: str, user: str, max_tokens: int = 2000, is_fast_task:
             if ent[2] == "quota":
                 waits.append(ent[0] - time.time())
             continue
-        _ui_log(user_id, book_id, m["id"])
+        _ui_log(user_id, book_id, m["id"], f"Enviando la consulta a {m['id']}…")
+        beat = asyncio.create_task(_heartbeat(user_id, book_id, m["id"])) if (user_id and book_id) else None
+        t0 = time.time()
         try:
             print(f"[IA] Utilizando {m['provider']}/{m['id']}")
             text = await _complete(m, keys[m["provider"]], system, user, max_tokens)
+            _ui_log(user_id, book_id, m["id"], f"{m['id']} respondió en {int(time.time() - t0)} s")
             return text, m["id"]
         except Exception as e:
             err = str(e).lower()
@@ -355,9 +369,9 @@ async def _call_ai(system: str, user: str, max_tokens: int = 2000, is_fast_task:
             print(f"[IA] Fallo en {m['id']}: {err[:300]}")
             if status == 429 or any(x in err for x in ("quota", "rate limit", "resource_exhausted", "resource exhausted")):
                 secs, daily = _quota_wait(err, m["provider"])
+                _ui_log(user_id, book_id, m["id"], f"{m['id']} sin cuota; se prueba otro modelo…")
                 _BLACKLIST[bk] = (time.time() + secs, "cuota", "quota")
                 waits.append(secs)
-                _ui_log(user_id, book_id, "Límite API")
             elif status == 413 or any(x in err for x in ("too large", "context length", "maximum context", "reduce the length")):
                 continue  # este modelo no admite el tamaño: probar otro, sin bloquearlo
             elif status == 404 or any(x in err for x in ("not found", "decommissioned", "deprecated")):
@@ -365,7 +379,11 @@ async def _call_ai(system: str, user: str, max_tokens: int = 2000, is_fast_task:
             elif status in (401, 403) or "api key" in err:
                 _BLACKLIST[bk] = (time.time() + 600, "clave rechazada", "dead")
             else:
+                _ui_log(user_id, book_id, m["id"], f"{m['id']} falló; se prueba otro modelo…")
                 await asyncio.sleep(2)
+        finally:
+            if beat:
+                beat.cancel()
 
     if waits:
         wait = int(min(waits)) + 5
