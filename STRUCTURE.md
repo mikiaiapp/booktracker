@@ -8,13 +8,16 @@ booktracker/
 ├── Manual_Usuario_BookTracker.md · Manual_Usuario.html   # manual de usuario (Markdown e imprimible)
 ├── docs/
 │   ├── FUNCIONAMIENTO.md        # referencia completa (fuente única)
+│   ├── DESARROLLO.md            # cómo probar, desplegar y qué documentar
 │   ├── images/ · demo/          # capturas y demo animada del README
 ├── docker-compose.yml           # stack: nginx, ui, api, worker, redis, db-init
 ├── docker-compose.local.yml     # versión para PC (Windows)
 ├── BOOKTRACKER.bat · setup.sh   # arranque en Windows / preparación en NAS
 ├── nginx/nginx.conf             # puerta de entrada y límites de subida
 │
+├── AGENTS.md                    # guía para asistentes de IA y mantenedores
 ├── backend/                     # FastAPI + Celery (Python 3.12)
+│   ├── tests/simulacion/        # banco de pruebas del análisis (Redis falso, IA simulada): python ejecutar.py
 │   └── app/
 │       ├── main.py              # arranque y rutas
 │       ├── api/

@@ -18,6 +18,7 @@ Accede a las guías completas para sacar el máximo partido a BookTracker:
 *   📖 **[Manual de Usuario Interactivo (Markdown)](Manual_Usuario_BookTracker.md)** - Ideal para leer directamente en GitHub.
 *   📄 **[Manual para Imprimir / PDF (HTML)](Manual_Usuario.html)** - Abre este archivo y pulsa "Guardar como PDF".
 *   🛠️ **[Funcionamiento completo (referencia técnica)](docs/FUNCIONAMIENTO.md)** - Arquitectura, las 7 fases del análisis, escucha en voz alta, datos, variables y las 79 rutas del servidor.
+*   🧰 **[Guía de desarrollo](docs/DESARROLLO.md)** y **[AGENTS.md](AGENTS.md)** - cómo probar, desplegar y documentar (para personas y asistentes de IA).
 *   🕘 **[Historial de cambios](CHANGELOG.md)**. Los demás `.md` de la raíz (`ESTADO_*`, `MEJORAS_UX_*`, `EXECUTIVE_SUMMARY`, `CHECKLIST`…) son históricos.
 
 ---
