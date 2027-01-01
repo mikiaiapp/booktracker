@@ -132,6 +132,7 @@ export const uploadToShell = (bookId, file) => {
 export const chapterAPI = {
   summarize: (bookId, chapterId) =>
     api.post(`/analysis/${bookId}/chapter/${chapterId}/summarize`),
+  resummarizeBook: (bookId) => api.post(`/analysis/${bookId}/resummarize`),
 }
 
 export const characterAPI = {

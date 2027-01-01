@@ -2252,6 +2252,20 @@ const ChaptersTab = React.memo(({ chapters = [], expanded, setExpanded, bookId, 
               <span>{hasSavedChapter ? 'Continuar Capítulos' : 'Escuchar Capítulos'}</span>
             </button>
           ) : null}
+          {!isShared && !isProcessing && safeChapters.length > 0 && !(isPlaying || isPaused) && (
+            <button className="tts-btn" title="Rehace los resúmenes de todos los capítulos con el estilo narrativo"
+              onClick={async () => {
+                if (!window.confirm('Se rehacerán los resúmenes de todos los capítulos de este libro (sustituyen a los actuales y consumen tu cuota de IA). ¿Continuar?')) return
+                try {
+                  await chapterAPI.resummarizeBook(bookId)
+                  toast.success('Resúmenes en cola: verás el avance en la Biblioteca')
+                  onChapterSummarized()
+                } catch (e) { toast.error(e.response?.data?.detail || 'No se pudo encolar') }
+              }}>
+              <RefreshCw size={14} />
+              <span>Rehacer resúmenes</span>
+            </button>
+          )}
         </div>
       </div>
 
