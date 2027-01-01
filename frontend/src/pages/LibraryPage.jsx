@@ -6,6 +6,7 @@ import { booksAPI, queueAPI } from '../utils/api'
 import { BookOpen, Star, Search, Layers, X, Pause, Play, Trash2, ChevronDown, RefreshCw } from 'lucide-react'
 import BookCover, { coverSrc } from '../components/BookCover'
 import CoverPicker from '../components/CoverPicker'
+import PhaseDots from '../components/PhaseDots'
 import './LibraryPage.css'
 
 const STATUS_LABELS = {
@@ -241,6 +242,7 @@ function QueuePanel({ onClose, books }) {
                       {title}
                       {info.model && <span className="queue-item-model">{info.model}</span>}
                     </div>
+                    <PhaseDots book={books.find(b => b.id === activeId)} phase={phase} pct={pct} labels />
                     <MiniProgress pct={pct} phase={phase} />
                     <div className="queue-item-msg">{msg}</div>
                     {info.detail && <div className="queue-item-detail">{info.detail}</div>}
@@ -560,6 +562,18 @@ export default function LibraryPage() {
                     ) : book.phase1_done ? (
                       <span className="cover-badge identified">Identificado</span>
                     ) : null}
+                    {(() => {
+                      // Bolas de fase para los libros que se están analizando o quedaron a medias
+                      const qi = queueState?.infos?.[book.id]
+                      const inQueue = queueState?.active === book.id || (queueState?.queue || []).some(e => e.book_id === book.id)
+                      const show = !book.is_shared && book.status !== 'complete' && !['shell', 'shell_error'].includes(book.status) &&
+                        (inQueue || book.status === 'incomplete' || PROCESSING_STATUSES.includes(book.status))
+                      return show ? (
+                        <div className="cover-phase-dots">
+                          <PhaseDots book={book} phase={queueState?.active === book.id ? qi?.phase : null} pct={parseInt(qi?.pct || 0)} small />
+                        </div>
+                      ) : null
+                    })()}
                   </div>
                   {(book.status === 'shell' || book.status === 'shell_error') && (
                     <div className="shell-overlay" />
