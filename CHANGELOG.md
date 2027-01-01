@@ -8,6 +8,7 @@
 - **Bibliografía sin duplicados**: una entrada por obra (nuevas ediciones, reediciones y traducciones se unen; ISBN-10/13 igualados; la IA solo agrupa y nunca une volúmenes distintos). Estado claro de cada obra (analizada, en análisis, sin analizar, fuera de la biblioteca) y resumen de totales.
 
 ### 🔊 Voz
+- **Audio que arranca antes**: el texto se divide en trozos pequeños (2.200 caracteres en Gemini) que se sintetizan **en paralelo** (4 a la vez, en Gemini y en OpenAI) y se unen en orden; el tiempo de espera es el del trozo más lento, no la suma.
 - **Voces de Gemini** (16, gratis con tu clave dentro de los límites de Google) además de las de OpenAI; selector de voz y velocidad en Ajustes; muestras bajo demanda; podcast multi-voz; aviso claro si se agota la cuota. Dependencia nueva: `lameenc`.
 
 ## [2.11.0] - 2027-01-01

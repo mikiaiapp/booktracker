@@ -137,18 +137,31 @@ def pcm_to_mp3(pcm: bytes, rate: int = 24000) -> bytes:
     return r.stdout
 
 
+GEMINI_TROZO = 2200      # caracteres por petición: más trozos pequeños en paralelo arrancan antes que uno grande
+GEMINI_PARALELO = 4
+OPENAI_PARALELO = 4
+
+
 async def synthesize_gemini_text(text: str, output_path: str, api_key: str, voice: str = DEFAULT_GEMINI_VOICE):
     """Lee un texto con una voz de Gemini y lo guarda como MP3 (por trozos si es largo)."""
     key = _clean_key(api_key)
     if not key:
         raise ValueError("Se requiere una API Key de Gemini para generar el audio con voces de Gemini.")
     speech = {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}
-    pcm_total, rate = b"", 24000
+    rate = 24000
+    sem = asyncio.Semaphore(GEMINI_PARALELO)
     async with httpx.AsyncClient(timeout=180) as client:
         model = await _gemini_tts_model(client, key)
-        for chunk in split_text_to_chunks(text, 3500):
-            pcm, rate = await _gemini_pcm(client, key, model, chunk, speech)
-            pcm_total += pcm
+
+        async def una(chunk):
+            async with sem:
+                return await _gemini_pcm(client, key, model, chunk, speech)
+
+        # Trozos en paralelo (el orden se conserva): el tiempo total es el del trozo más lento, no la suma
+        partes = await asyncio.gather(*[una(c) for c in split_text_to_chunks(text, GEMINI_TROZO)])
+    pcm_total = b"".join(p for p, _r in partes)
+    if partes:
+        rate = partes[0][1]
     if len(pcm_total) < 2000:
         raise RuntimeError("Audio de Gemini inválido o vacío.")
     mp3 = pcm_to_mp3(pcm_total, rate)
@@ -332,19 +345,19 @@ async def synthesize_text(text: str, output_path: str, api_keys: dict = None, vo
     
     chunks = split_text_to_chunks(text)
 
-    audio_chunks = []
-    for chunk in chunks:
-        try:
-            response = await client.audio.speech.create(
-                model="tts-1",
-                voice=voice,
-                input=chunk,
-                response_format="mp3",
-            )
-            audio_chunks.append(response.content)
-        except Exception as e:
-            print(f"TTS text chunk error: {e}")
-            continue
+    sem = asyncio.Semaphore(OPENAI_PARALELO)
+
+    async def uno(chunk):
+        async with sem:
+            try:
+                response = await client.audio.speech.create(model="tts-1", voice=voice, input=chunk, response_format="mp3")
+                return response.content
+            except Exception as e:
+                print(f"TTS text chunk error: {e}")
+                return None
+
+    # Trozos en paralelo, en su orden
+    audio_chunks = [a for a in await asyncio.gather(*[uno(c) for c in chunks]) if a]
 
     if not audio_chunks:
         raise RuntimeError("No se pudo sintetizar ningún fragmento de audio con OpenAI TTS (verifique API Key y créditos).")
