@@ -8,7 +8,7 @@ import PasskeysCard from '../components/PasskeysCard'
 import ShortcutCard from '../components/ShortcutCard'
 import './ProfilePage.css'
 
-export default function ProfilePage() {
+export default function ProfilePage({ embedded = false }) {
   const user = useAuthStore(s => s.user)
   const init = useAuthStore(s => s.init)
   const logout = useAuthStore(s => s.logout)
@@ -108,16 +108,18 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="premium-page">
-      <div className="premium-header">
-        <button className="back-link" onClick={() => navigate('/')}>
-          <ArrowLeft size={16} /> Volver a Biblioteca
-        </button>
-        <h1>Mi Perfil</h1>
-      </div>
+    <div className={embedded ? 'profile-embedded' : 'premium-page'}>
+      {!embedded && (
+        <div className="premium-header">
+          <button className="back-link" onClick={() => navigate('/')}>
+            <ArrowLeft size={16} /> Volver a Biblioteca
+          </button>
+          <h1>Mi Perfil</h1>
+        </div>
+      )}
 
       <div className="profile-grid">
-        <div className="profile-sidebar">
+        {!embedded && <div className="profile-sidebar">
           <div className="premium-card" style={{ textAlign: 'center' }}>
             <div className="profile-avatar-wrap" style={{ display: 'inline-block', marginBottom: '1rem' }}>
               <div className="user-avatar" style={{ width: 80, height: 80, fontSize: '2rem', background: user?.avatar_color }}>
@@ -132,9 +134,17 @@ export default function ProfilePage() {
               <LogOut size={16} /> Cerrar sesión
             </button>
           </div>
-        </div>
+        </div>}
 
         <div className="profile-content">
+          <div className="premium-card">
+            <div className="section-header" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1.5rem' }}>
+              <Key size={18} color="var(--gold)" />
+              <h3 style={{ margin: 0 }}>Face ID / huella (claves de acceso)</h3>
+            </div>
+            <PasskeysCard />
+          </div>
+
           <div className="premium-card">
             <div className="section-header" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1.5rem' }}>
               <Key size={18} color="var(--gold)" />
@@ -217,14 +227,6 @@ export default function ProfilePage() {
                 )}
               </div>
             )}
-          </div>
-
-          <div className="premium-card">
-            <div className="section-header" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1.5rem' }}>
-              <Key size={18} color="var(--gold)" />
-              <h3 style={{ margin: 0 }}>Face ID / huella (claves de acceso)</h3>
-            </div>
-            <PasskeysCard />
           </div>
 
           <div className="premium-card">

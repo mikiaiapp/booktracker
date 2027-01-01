@@ -69,7 +69,7 @@ const PROVIDERS = [
   },
 ]
 
-export default function APISettingsPage() {
+export default function APISettingsPage({ embedded = false }) {
   const navigate = useNavigate()
   const [loading, setLoading] = useState(true)
   const [syncing, setSyncing] = useState(false)
@@ -264,16 +264,20 @@ export default function APISettingsPage() {
   )
 
   return (
-    <div className="premium-page">
-      <div className="premium-header">
-        <button className="back-link" onClick={() => navigate('/')}>
-          <ArrowLeft size={16} /> Volver
-        </button>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', maxWidth: '800px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <Cpu size={32} color="var(--gold)" />
-            <h1>Configuración de IA</h1>
-          </div>
+    <div className={embedded ? 'ai-embedded' : 'premium-page'}>
+      <div className={embedded ? '' : 'premium-header'}>
+        {!embedded && (
+          <button className="back-link" onClick={() => navigate('/')}>
+            <ArrowLeft size={16} /> Volver
+          </button>
+        )}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', maxWidth: '800px', marginBottom: embedded ? '1rem' : 0 }}>
+          {!embedded ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+              <Cpu size={32} color="var(--gold)" />
+              <h1>Configuración de IA</h1>
+            </div>
+          ) : <span />}
           <div className={`sync-indicator ${syncing ? 'syncing' : ''}`}>
             {syncing ? (
                 <><Loader2 size={16} className="spin" /> Guardando...</>

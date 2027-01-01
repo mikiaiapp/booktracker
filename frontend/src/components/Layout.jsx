@@ -1,21 +1,16 @@
 import React, { useState, useEffect } from 'react'
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
-import { Upload, LogOut, Library, Users, UserCheck, X, ShieldCheck, KeyRound, ChevronUp } from 'lucide-react'
+import { Upload, Library, Users, UserCheck, X, Settings } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { socialAPI } from '../utils/api'
 import './Layout.css'
 
 export default function Layout() {
   const user = useAuthStore(s => s.user)
-  const logout = useAuthStore(s => s.logout)
   const navigate = useNavigate()
   const location = useLocation()
-  const [menuOpen, setMenuOpen] = useState(false)
-
   const [pendingCount, setPendingCount] = useState(0)
   const [showFloatingNotification, setShowFloatingNotification] = useState(false)
-
-  const handleLogout = () => { logout(); navigate('/login') }
 
   // Cargar solicitudes pendientes
   const fetchRequests = async () => {
@@ -43,39 +38,10 @@ export default function Layout() {
     }
   }, [user])
 
-  // Cerrar el menú de usuario al navegar o al tocar fuera
-  useEffect(() => { setMenuOpen(false) }, [location.pathname])
-  useEffect(() => {
-    if (!menuOpen) return
-    const onDown = (e) => { if (!e.target.closest?.('.sidebar-footer, .mobile-user')) setMenuOpen(false) }
-    document.addEventListener('mousedown', onDown)
-    document.addEventListener('touchstart', onDown, { passive: true })
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      document.removeEventListener('touchstart', onDown)
-    }
-  }, [menuOpen])
-
   const initial = user?.username?.[0]?.toUpperCase() || '?'
   const avatarBg = user?.avatar_color || '#6366f1'
 
-  const userMenu = (
-    <div className="user-menu" role="menu">
-      <div className="user-menu-head">
-        <span className="user-name">{user?.username}</span>
-        <span className="user-email">{user?.email}</span>
-      </div>
-      <button role="menuitem" className="user-menu-item" onClick={() => navigate('/profile')}>
-        <ShieldCheck size={16} strokeWidth={1.5} /> Perfil y seguridad
-      </button>
-      <button role="menuitem" className="user-menu-item" onClick={() => navigate('/profile/api')}>
-        <KeyRound size={16} strokeWidth={1.5} /> Claves de IA
-      </button>
-      <button role="menuitem" className="user-menu-item danger" onClick={handleLogout}>
-        <LogOut size={16} strokeWidth={1.5} /> Cerrar sesión
-      </button>
-    </div>
-  )
+  const goSettings = () => navigate('/settings')
 
   return (
     <div className="layout">
@@ -141,25 +107,22 @@ export default function Layout() {
         </div>
 
         <div className="sidebar-footer">
-          {menuOpen && userMenu}
-          <button className="user-badge" onClick={() => setMenuOpen(o => !o)}
-                  aria-label="Menú de usuario" aria-expanded={menuOpen}>
+          <button className="user-badge" onClick={goSettings} aria-label="Ajustes">
             <div className="user-avatar" style={{ background: avatarBg }}>{initial}</div>
             <div className="user-info">
               <span className="user-name">{user?.username}</span>
               <span className="user-email">{user?.email}</span>
             </div>
-            <ChevronUp size={16} strokeWidth={1.5} className={menuOpen ? 'user-chevron open' : 'user-chevron'} />
+            <Settings size={16} strokeWidth={1.5} className="user-chevron" />
           </button>
         </div>
       </aside>
 
       <div className="mobile-user">
         <button className="mobile-user-btn" style={{ background: avatarBg }}
-                onClick={() => setMenuOpen(o => !o)} aria-label="Menú de usuario" aria-expanded={menuOpen}>
+                onClick={goSettings} aria-label="Ajustes">
           {initial}
         </button>
-        {menuOpen && <div className="mobile-user-menu">{userMenu}</div>}
       </div>
 
       <main className="main-content">

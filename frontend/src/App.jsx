@@ -8,8 +8,7 @@ import LibraryPage from './pages/LibraryPage'
 import BookPage from './pages/BookPage'
 import UploadPage from './pages/UploadPage'
 import AuthorsPage from './pages/AuthorsPage'
-import ProfilePage from './pages/ProfilePage'
-import APISettingsPage from './pages/APISettingsPage'
+import SettingsPage from './pages/SettingsPage'
 import FriendsPage from './pages/FriendsPage'
 import Layout from './components/Layout'
 import { analysisAPI } from './utils/api'
@@ -72,8 +71,10 @@ export default function App() {
           <Route path="upload" element={<UploadPage />} />
           <Route path="authors" element={<AuthorsPage />} />
           <Route path="friends" element={<FriendsPage />} />
-          <Route path="profile" element={<ProfilePage />} />
-          <Route path="profile/api" element={<APISettingsPage />} />
+          <Route path="settings" element={<SettingsPage />} />
+          {/* Rutas antiguas: ahora todo está en Ajustes */}
+          <Route path="profile" element={<Navigate to="/settings" replace />} />
+          <Route path="profile/api" element={<Navigate to="/settings?tab=ia" replace />} />
           <Route path="book/:id" element={<BookPage />} />
         </Route>
       </Routes>

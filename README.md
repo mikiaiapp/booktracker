@@ -36,9 +36,9 @@ BookTracker no es solo un organizador, es una herramienta de análisis literario
 ## 🔑 Configuración de las "Llaves" de IA
 Para que BookTracker pueda "leer" y "pensar", necesita una llave de acceso:
 1.  Entra en la aplicación y **regístrate**.
-2.  Haz clic en tu nombre/avatar **abajo a la izquierda** → **Claves de IA**.
+2.  Haz clic en tu inicial (**Ajustes**) → pestaña **Inteligencia artificial**.
 3.  Introduce una clave de **Google Gemini** (recomendado por su gran ventana de contexto) o **Groq**.
-    Cada usuario usa **sus propias claves** (menú de usuario → *Claves de IA*): se guardan cifradas y nunca se devuelven completas. Solo en un libro compartido, el audio puede generarse con la clave de OpenAI del propietario del libro si quien lo escucha no tiene la suya; nunca se usan las claves del servidor ni las de otros usuarios.
+    Cada usuario usa **sus propias claves** (Ajustes → *Inteligencia artificial*): se guardan cifradas y nunca se devuelven completas. Solo en un libro compartido, el audio puede generarse con la clave de OpenAI del propietario del libro si quien lo escucha no tiene la suya; nunca se usan las claves del servidor ni las de otros usuarios.
 4.  **Elige el modelo predeterminado** en esa misma pantalla: la lista sale de los modelos que tu proveedor ofrece de verdad con tu clave. Ese modelo se usa para **todo el análisis**; si falla o se agota su cuota, la app prueba los demás modelos de los proveedores cuya clave hayas guardado.
 5.  ¡Listo! Ya puedes subir tu primer libro.
 
@@ -49,6 +49,8 @@ Para que BookTracker pueda "leer" y "pensar", necesita una llave de acceso:
 4. **Personajes**, 5. **Ensayo y mapa mental**, 6. **Podcast**.
 
 Si la cuota de la IA se agota, el análisis espera a que se renueve y sigue solo. La cola de Redis se guarda en disco (`data/redis`): si reinicias o redespliegas, **los análisis en curso se retoman** donde estaban.
+
+> **Ajustes:** el botón con tu inicial (arriba a la derecha en el móvil, abajo a la izquierda en el ordenador) abre **Ajustes**, con todo en un sitio: cerrar sesión, **Face ID / huella**, contraseña, verificación en dos pasos, atajo del iPhone e **Inteligencia artificial** (claves, modelo predeterminado y voz del podcast).
 
 > **En el móvil** el menú de usuario es el icono de la cabecera, y puedes ampliar con la pinza y deslizar hacia abajo desde arriba para actualizar.
 
