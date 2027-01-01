@@ -1,3 +1,5 @@
+> ⚠️ **Documento histórico.** Describe un momento anterior del proyecto y puede no coincidir con la versión actual. La referencia vigente es [`docs/FUNCIONAMIENTO.md`](docs/FUNCIONAMIENTO.md).
+
 # 🔄 Migración a BookTracker v2.0 (sin overrides)
 
 Si ya tienes BookTracker desplegado con la versión anterior que usaba `/overrides/`, sigue estos pasos para migrar a la nueva versión simplificada.

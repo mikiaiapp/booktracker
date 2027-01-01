@@ -17,6 +17,8 @@ Accede a las guías completas para sacar el máximo partido a BookTracker:
 
 *   📖 **[Manual de Usuario Interactivo (Markdown)](Manual_Usuario_BookTracker.md)** - Ideal para leer directamente en GitHub.
 *   📄 **[Manual para Imprimir / PDF (HTML)](Manual_Usuario.html)** - Abre este archivo y pulsa "Guardar como PDF".
+*   🛠️ **[Funcionamiento completo (referencia técnica)](docs/FUNCIONAMIENTO.md)** - Arquitectura, las 7 fases del análisis, escucha en voz alta, datos, variables y las 79 rutas del servidor.
+*   🕘 **[Historial de cambios](CHANGELOG.md)**. Los demás `.md` de la raíz (`ESTADO_*`, `MEJORAS_UX_*`, `EXECUTIVE_SUMMARY`, `CHECKLIST`…) son históricos.
 
 ---
 
@@ -29,6 +31,8 @@ BookTracker no es solo un organizador, es una herramienta de análisis literario
 *   **🗺️ Mapa Mental Premium:** Navega por las ideas principales del libro con un mapa de nodos animado y expandible.
 *   **🧠 Resumen Global:** Ensayos generados por IA que capturan la esencia, el estilo y el mensaje del autor.
 *   **🎙️ Podcast Automático:** Genera un guión y un episodio de audio (TTS) para "escuchar" el análisis de tu libro.
+*   **🔊 Escucha en voz alta:** sinopsis, biografía del autor, cada capítulo, cada personaje, el resumen global y el mapa mental, con **play/pausa/parar en la cabecera**, lectura continua entre apartados y reanudación por donde ibas (también con la pantalla bloqueada).
+*   **📊 Cola con seguimiento:** una bola por fase (🟢 hecha, 🟠 en curso, ⚪ sin empezar), qué está haciendo en cada momento y reanudación automática tras reiniciar o quedarse sin cuota.
 *   **💬 Diálogo Literario:** Haz preguntas difíciles a tus libros. La IA responderá basándose estrictamente en el contenido de la obra.
 
 ---

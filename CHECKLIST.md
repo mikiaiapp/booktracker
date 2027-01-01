@@ -1,3 +1,5 @@
+> ⚠️ **Documento histórico.** Describe un momento anterior del proyecto y puede no coincidir con la versión actual. La referencia vigente es [`docs/FUNCIONAMIENTO.md`](docs/FUNCIONAMIENTO.md).
+
 # ✅ Checklist de verificación pre-deploy
 
 Usa esta lista antes de hacer el primer despliegue o después de grandes cambios.

@@ -13,6 +13,7 @@ import {
   Mic
 } from 'lucide-react';
 import { chatAPI } from '../utils/api';
+import { api } from '../utils/api';
 import toast from 'react-hot-toast';
 import './LiteraryDialogue.css';
 
@@ -23,15 +24,9 @@ const MODES = [
   { id: 'child', label: 'Para niños', icon: Mic, color: '#10b981', description: 'Explicación sencilla (10 años)' },
 ];
 
-const AI_MODELS = [
-  { id: 'auto', label: 'Auto (Recomendado)', color: '#6366f1' },
-  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash ✦ Gratis', color: '#4f46e5' },
-  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite ✦ Gratis', color: '#8b5cf6' },
-  { id: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B (Groq) ✦ Gratis', color: '#06b6d4' },
-  { id: 'mixtral-8x7b-32768', label: 'Mixtral 8x7B (Groq) ✦ Gratis', color: '#0891b2' },
-  { id: 'gpt-4o-mini', label: 'GPT-4o Mini', color: '#10b981' },
-  { id: 'gpt-4o', label: 'GPT-4o', color: '#059669' },
-];
+// «Auto» usa el modelo predeterminado de Ajustes; el resto sale de los modelos reales de las claves guardadas
+const AUTO_MODEL = { id: 'auto', label: 'Auto (el de Ajustes)', color: '#6366f1' };
+const PROVIDER_TAG = { gemini: 'Gemini', groq: 'Groq', openai: 'OpenAI' };
 
 export default function LiteraryDialogue({ bookId, bookTitle, authorName }) {
   const [messages, setMessages] = useState([]);
@@ -42,6 +37,14 @@ export default function LiteraryDialogue({ bookId, bookTitle, authorName }) {
   const [isRecording, setIsRecording] = useState(false);
   const [activeModel, setActiveModel] = useState(null);
   const [selectedModel, setSelectedModel] = useState('auto');
+  const [AI_MODELS, setAiModels] = useState([AUTO_MODEL]);
+  useEffect(() => {
+    api.get('/users/ai-models')
+      .then(({ data }) => setAiModels([AUTO_MODEL, ...(data.models || []).map(m => ({
+        id: m.id, label: `${m.id} · ${PROVIDER_TAG[m.provider] || m.provider}`, color: '#4f46e5',
+      }))]))
+      .catch(() => {});
+  }, []);
   const [isFallback, setIsFallback] = useState(false);
   const recognitionRef = useRef(null);
   const chatEndRef = useRef(null);

@@ -1,3 +1,5 @@
+> ⚠️ **Documento histórico.** Describe un momento anterior del proyecto y puede no coincidir con la versión actual. La referencia vigente es [`docs/FUNCIONAMIENTO.md`](docs/FUNCIONAMIENTO.md).
+
 # Estado v2.0.4
 
 ## Completado: 1/6

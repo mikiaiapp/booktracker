@@ -1,3 +1,5 @@
+> ⚠️ **Documento histórico.** Describe un momento anterior del proyecto y puede no coincidir con la versión actual. La referencia vigente es [`docs/FUNCIONAMIENTO.md`](docs/FUNCIONAMIENTO.md).
+
 # 🐛 Fix: Portadas faltantes en Bibliografía de Autores
 
 ## Problema resuelto

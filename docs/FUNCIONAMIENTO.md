@@ -1,0 +1,232 @@
+# BookTracker — Funcionamiento completo (referencia)
+
+> Documento de referencia de lo que hace la aplicación **hoy** (v2.11). Se revisó contra el código el 1/1/2027.
+> Es la fuente única: el README resume, el manual de usuario explica el uso y **este documento** describe el funcionamiento por dentro.
+> Los demás `.md` de la raíz (`ESTADO_*`, `MEJORAS_UX_*`, `EXECUTIVE_SUMMARY`, `CHECKLIST`, `STRUCTURE`, `MIGRATION`, `FIX_PORTADAS_AUTORES`) son **históricos** y llevan un aviso.
+
+## 1. Qué es
+
+Biblioteca personal de libros (PDF y EPUB) que se analizan con IA: ficha, capítulos resumidos, personajes, ensayo global, mapa mental, podcast de audio y diálogo con el libro. Cada usuario usa **sus propias claves de IA**. Se instala con Docker (NAS con Portainer o PC con Docker Desktop).
+
+## 2. Arquitectura
+
+| Contenedor | Qué es | Notas |
+|---|---|---|
+| `booktracker-nginx` | Puerta de entrada (`NGINX_PORT`, 8080 por defecto) | Sirve la web, `/api/` al servidor, `/data/covers/` y `/data/audio/`; subida hasta 200 MB (270 MB en el atajo); 300 s de espera |
+| `booktracker-ui` | Web React (Vite) | Páginas en §5 |
+| `booktracker-api` | FastAPI (Python 3.12) | 79 rutas, §9 |
+| `booktracker-worker` | Celery, **1 tarea a la vez** | Ejecuta el análisis; dentro de cada tarea hay varias llamadas a la IA en paralelo (`AI_CONCURRENCY`, 3) |
+| `booktracker-redis` | Cola y estado del análisis | Con AOF en disco: la cola sobrevive a reinicios |
+| `booktracker-db-init` | Prepara permisos de la carpeta de bases de datos | Arranca y termina |
+
+**Datos** (carpeta del host `/volume1/docker/booktracker/data`): `databases/` (SQLite), `uploads/` (libros originales), `covers/`, `audio/` (podcast y lecturas en caché), `redis/`.
+
+**Variables del stack**: `SECRET_KEY` (obligatoria; cifra las claves de IA y firma las sesiones), `APP_URL`, `NGINX_PORT`, correo (`SMTP_*` o `CENTRAL_EMAIL_*`), `AI_CONCURRENCY`, `WEBAUTHN_RP_ID`/`WEBAUTHN_ORIGIN` (opcionales; por defecto salen de `APP_URL`, solo https o localhost).
+
+**Bases de datos** (SQLite): `global.db` (usuarios, amistades, claves de acceso) y una por usuario, `{id}.db`, con `books`, `book_parts`, `chapters`, `characters`, `analysis_jobs`, `chat_messages`.
+
+## 3. Usuarios y seguridad
+
+- **Registro** con verificación del correo por enlace; **recuperación** de contraseña por enlace (1 h). Correo por SMTP o por un servicio central.
+- **2FA** solo con app autenticadora (TOTP). **Claves de acceso (Face ID / huella / PIN, WebAuthn)**: entrar sin contraseña ni código; se activan en *Ajustes → Cuenta y seguridad* o desde la pantalla del código.
+- **Claves de IA** (Gemini, Groq, OpenAI) por usuario, **cifradas** en la base; nunca se devuelven completas. Los audios usan la clave de OpenAI (`tts-1`); en un libro compartido, si quien escucha no tiene la suya, se usa la del propietario.
+- **Atajo del iPhone**: clave personal (`shortcut-token`) para subir un PDF/EPUB compartiéndolo desde cualquier app; el servidor responde siempre con un `mensaje` que el atajo muestra.
+- Sesión: JWT de 24 h.
+
+## 4. Biblioteca y subida de libros
+
+- **Subir**: un archivo o **varios a la vez**, arrastrando; solo PDF y EPUB. También con el **atajo** y creando una **ficha sin archivo** (solo metadatos; el archivo se adjunta luego).
+- Al subir, el libro queda «en cola» y entra en el análisis (§6).
+- **Biblioteca**: rejilla de portadas con búsqueda por título o autor, filtros por **estado de lectura** (Todos, Por leer, Leyendo, Leídos, Compartidos) y por **estado del análisis** (Analizados, A medias, Procesando), cambio de portada y etiqueta de estado.
+- Los libros en proceso o a medias muestran **siete bolas** (una por fase): 🟢 hecha, 🟠 en curso o a medias, ⚪ sin empezar.
+- **Cola de análisis** (botón de capas): libro activo con fase, modelo, línea de detalle y «última actividad hace X s» (aviso si pasan 2 min sin novedades), pausar, reanudar, quitar un libro y parar todo.
+
+## 5. Pantallas
+
+| Ruta | Pantalla |
+|---|---|
+| `/login`, `/register` | Acceso, verificación, recuperación, 2FA, Face ID |
+| `/` | Biblioteca |
+| `/upload` | Subir libro(s) |
+| `/book/:id?tab=` | Libro (pestañas: `info`, `chapters`, `characters`, `summary`, `mindmap`, `podcast`, `chat`, `refs`) |
+| `/authors` | Autores: biografía, bibliografía con «añadir a mi biblioteca», fusionar autores, quitar duplicados, borrar |
+| `/friends` | Amigos: buscar, invitar, aceptar/rechazar, compartir libros |
+| `/settings?tab=ia` | **Ajustes** (el botón con tu inicial): *Cuenta y seguridad* (Face ID, contraseña, 2FA, atajo) e *Inteligencia artificial* (claves, modelo, voz). Incluye **cerrar sesión** |
+
+`/profile` y `/profile/api` redirigen a Ajustes.
+
+### Pantalla del libro
+- **Ficha**: sinopsis y «Sobre el autor» (con escucha). **Capítulos**: lista o línea de tiempo, resumen y eventos clave de cada uno, resumir/rehacer uno. **Personajes**: red interactiva y ficha (rol, descripción, personalidad, arco, relaciones, momentos y citas). **Resumen global**. **Mapa mental** (ramas expandibles, pantalla completa). **Podcast** (reproductor, guion, descarga MP3). **Diálogo** (§8). **Referencias** (enlaces a Google, Wikipedia, Goodreads, Lecturalia, Google Books, Amazon).
+- Cada pestaña lleva su barra de **fase**: estado y botón para **rehacer** esa parte.
+- Cabecera: portada editable, puntuación con estrellas, estado de lectura, **PDF del análisis** (se genera en el navegador con jsPDF), **compartir** con amigos, borrar, y los **controles de escucha** (§7).
+
+## 6. El análisis (7 fases)
+
+Cada libro pasa por las fases **en orden y no avanza sin terminar la anterior**. La cola es por usuario: un libro cada vez. El estado real de cada fase se calcula **con los datos** (no con banderas antiguas).
+
+| Fase | Qué hace | Cuándo está completa |
+|---|---|---|
+| **1 Ficha** | Lee título, autor, descripción, idioma, ISBN y **carátula del propio archivo**; busca en Open Library y Google Books (a la vez); si falta carátula o sinopsis larga, busca en **tiendas online** (Amazon.es y TodosTusLibros, exigiendo mismo título y autor); descarga la carátula. Si sigue sin sinopsis, la **redacta la IA con el principio del libro**. Guarda cada dato según lo obtiene | Título y sinopsis (≥150 caracteres). Si no sale, se queda aquí con el error visible |
+| **2 Capítulos** | EPUB: según el **índice** del libro (los archivos internos fuera del índice se unen al anterior); PDF: según su índice, con partes y sin portadas/créditos | Hay capítulos |
+| **3 Resúmenes** | Resumen analítico y eventos clave de cada capítulo. Varios capítulos cortos por llamada; los largos, por trozos. **3 llamadas a la IA en paralelo**. Máx. 3 intentos por capítulo | Todos resumidos o marcados como fallidos (se ve en la ficha) |
+| **4 Personajes** | Lista de personajes (los más mencionados, hasta 15) y ficha de cada uno con los capítulos donde aparece | Hay personajes |
+| **5 Ensayo y mapa mental** | Ensayo global y mapa mental; si los resúmenes no caben en el contexto, se condensan por trozos | Hay ensayo (>100 caracteres) y mapa con ramas |
+| **6 Podcast** | Guion de dos voces (ANA y CARLOS) y audio | Hay guion y audio. Si falla el audio, el guion se conserva |
+| **7 Autor** *(complemento)* | Biografía (Wikipedia + IA) y bibliografía. **Si el autor ya existe en la biblioteca, la biografía se reutiliza y solo se actualiza la bibliografía** | No cuenta para «completo»; si falla, el libro sigue completo |
+
+**Modelos de IA**: manda el **modelo predeterminado de Ajustes**; si falla o se agota su cuota, se prueban los demás modelos de los proveedores con clave (hasta 3 por proveedor). La lista sale de la API de cada proveedor (no hay nombres fijos; si el guardado ya no existe se usa el mejor del mismo proveedor). Gemini se llama con esfuerzo de razonamiento bajo. La cuota se controla **por modelo**; si no queda ninguno, la tarea **espera a que se renueve** y continúa sola (hasta 60 esperas).
+
+**Robustez**: contadores contra bucles (3 intentos por fase), error visible en la ficha y en la cola, Redis con disco y **retoma automática** al arrancar el worker (redespliegue o reinicio), sin repetir lo ya hecho.
+
+## 7. Escucha (lectura en voz alta)
+
+- **Qué se puede escuchar** (una sola cosa suena a la vez): **sinopsis**, **biografía del autor**, **cada capítulo** (título + resumen + eventos clave), **cada personaje** (ficha), **resumen global**, **mapa mental** (una frase por rama) y el **podcast**.
+- **Cabecera del libro** (siempre visible si hay algo que escuchar): **play/pausa** (si no suena nada, reanuda lo último o empieza el apartado que estás viendo), **parar**, casilla **«Seguir»** y el nombre de lo que suena. Controla también el podcast.
+- **Cada apartado** tiene su botón de arranque (y pausa/parar mientras suena). Capítulos y personajes pasan solos al siguiente de su lista.
+- **Lectura continua** (casilla «Seguir», activada por defecto): al acabar un apartado sigue con el siguiente que tenga contenido: Sinopsis → Autor → Capítulos → Personajes → Resumen global → Mapa mental. El podcast va aparte.
+- **Posición**: se recuerda (navegador + base de datos) para reanudar donde lo dejaste, también en otro dispositivo. **Parar** la borra.
+- **Voz y velocidad** en Ajustes. El audio se genera con OpenAI `tts-1` la primera vez y se **guarda en caché** (`audio/<usuario>/tts_<libro>_<tipo>[_<id>]_<voz>.mp3`). En el móvil funciona con la pantalla bloqueada (Media Session).
+- Podcast: cada línea se sintetiza con una voz (ANA = shimmer, CARLOS = echo) y se concatenan en un MP3.
+
+## 8. Diálogo con el libro
+
+Chat sobre el contenido del análisis. **Cuatro modos**: Erudito, Escritor (habla como el autor), Crítico y Para niños. El modelo es «Auto» (el de Ajustes) o cualquiera de los modelos reales de las claves guardadas. Admite dictado por voz. El historial se guarda por libro y se puede borrar.
+
+## 9. Compartir con amigos
+
+Amistad por invitación (se acepta o rechaza). Un libro se **comparte** con un amigo: le aparece en su biblioteca como *Compartido* (solo lectura, apuntando al original). Puede ver el análisis y escucharlo; el audio se genera con su clave o, si no la tiene, con la del propietario. Quitar el libro compartido no toca el original.
+
+## 10. Rutas del servidor (79)
+
+
+### `auth.py` — prefijo `/api/auth`
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| POST | `/api/auth/register` | Alta de usuario (envía correo de verificación) |
+| POST | `/api/auth/verify` | Verifica el correo con el token |
+| POST | `/api/auth/resend-verification` | Reenvía el correo de verificación |
+| POST | `/api/auth/login` | Entrada con usuario y contraseña (puede pedir 2FA) |
+| POST | `/api/auth/verify-2fa` | Segundo paso con código TOTP |
+| GET | `/api/auth/me` | Usuario actual |
+| POST | `/api/auth/change-password` | Cambia la contraseña |
+| POST | `/api/auth/setup-2fa` | Genera el QR de TOTP |
+| POST | `/api/auth/verify-setup-2fa` | Activa el 2FA con un código |
+| POST | `/api/auth/disable-2fa` | Desactiva el 2FA |
+| POST | `/api/auth/forgot-password` | Envía el enlace de recuperación (1 h) |
+| POST | `/api/auth/reset-password` | Restablece con el token |
+
+### `passkeys.py` — prefijo `/api/auth/passkeys`
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET | `/api/auth/passkeys` | Lista las claves de acceso (Face ID / huella) |
+| POST | `/api/auth/passkeys/register/options` | Inicia el alta de una clave |
+| POST | `/api/auth/passkeys/register/verify` | Termina el alta |
+| DELETE | `/api/auth/passkeys/{credential_id}` | Borra una clave |
+| POST | `/api/auth/passkeys/login/options` | Inicia la entrada con clave |
+| POST | `/api/auth/passkeys/login/verify` | Termina la entrada con clave |
+
+### `users.py` — prefijo `/api/users`
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET | `/api/users/profile` | Perfil (sin claves) |
+| GET | `/api/users/shortcut-token` | Clave personal del atajo del iPhone |
+| POST | `/api/users/shortcut-token` | Genera una clave nueva del atajo |
+| GET | `/api/users/settings` | Claves (enmascaradas), modelo predeterminado y voz |
+| PUT | `/api/users/settings` | Guarda claves, modelo y voz |
+| GET | `/api/users/ai-models` | Modelos reales de los proveedores con clave |
+| POST | `/api/users/test-api` | Prueba una clave de IA |
+
+### `books.py` — prefijo `/api/books`
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| POST | `/api/books/upload` | Sube un PDF/EPUB y lo encola (F1-F6) |
+| POST | `/api/books/shortcut-upload` | Alta desde el atajo (Base64, clave en Authorization) |
+| GET | `/api/books/` | Lista de libros |
+| GET | `/api/books/{book_id}` | Ficha con capítulos y personajes |
+| PATCH | `/api/books/{book_id}` | Edita datos, nota, estado de lectura, posición de escucha |
+| PATCH | `/api/books/{book_id}/cover` | Cambia la carátula por URL |
+| DELETE | `/api/books/{book_id}` | Borra el libro y su rastro |
+| POST | `/api/books/{book_id}/cover/upload` | Sube una carátula propia |
+| POST | `/api/books/shell` | Crea una ficha sin archivo (solo metadatos) |
+| POST | `/api/books/{book_id}/upload-file` | Adjunta el archivo a una ficha |
+| GET | `/api/books/{book_id}/download` | Descarga el archivo original |
+
+### `analysis.py` — prefijo `/api/analysis`
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| POST | `/api/analysis/{book_id}/phase1` | Rehace la fase 1 (ficha) |
+| POST | `/api/analysis/{book_id}/phase2` | Rehace la fase 2 (capítulos) |
+| POST | `/api/analysis/{book_id}/phase3` | Lanza desde la fase 3 |
+| POST | `/api/analysis/{book_id}/phase4` | Rehace personajes |
+| POST | `/api/analysis/{book_id}/phase3b` | Compatibilidad (análisis final) |
+| POST | `/api/analysis/{book_id}/chapter/{chapter_id}/summarize` | Resume un capítulo a petición |
+| POST | `/api/analysis/{book_id}/phase5` | Rehace ensayo y mapa mental |
+| POST | `/api/analysis/{book_id}/podcast` | Rehace el podcast |
+| POST | `/api/analysis/repair-all-events` | Repara eventos clave de todos los libros |
+| GET | `/api/analysis/queue` | Estado de la cola (activo, en cola, info por libro) |
+| POST | `/api/analysis/queue/pause` | Pausa la cola |
+| POST | `/api/analysis/queue/resume` | Reanuda la cola |
+| DELETE | `/api/analysis/queue` | Para y vacía todo |
+| DELETE | `/api/analysis/queue/{book_id}` | Quita un libro de la cola |
+| GET | `/api/analysis/{book_id}/status` | Estado y banderas del análisis de un libro |
+| GET | `/api/analysis/{book_id}/podcast/audio` | Audio del podcast |
+| GET | `/api/analysis/tts/sample` | Muestra de una voz |
+| GET | `/api/analysis/{book_id}/tts/audio` | Lectura en voz alta: synopsis, author, global_summary, mindmap, chapter, character |
+| GET | `/api/analysis/{book_id}/download` | Descarga el original (alias) |
+| POST | `/api/analysis/authors/merge` | Fusiona dos autores |
+| POST | `/api/analysis/authors/dedup-all` | Quita duplicados y unifica autores |
+| POST | `/api/analysis/authors/dedup-books` | Quita libros duplicados de un autor |
+| GET | `/api/analysis/authors/list` | Autores con sus libros |
+| DELETE | `/api/analysis/authors/delete` | Borra un autor y sus libros |
+| POST | `/api/analysis/authors/reidentify` | Rehace biografía y bibliografía |
+| GET | `/api/analysis/tasks/{task_id}/status` | Estado de una tarea |
+| POST | `/api/analysis/{book_id}/reidentify-book` | Vuelve a identificar un libro |
+| POST | `/api/analysis/{book_id}/reanalyze-characters` | Rehace los personajes |
+| POST | `/api/analysis/{book_id}/clear-jobs` | Limpia trabajos de un libro |
+| POST | `/api/analysis/{book_id}/cancel` | Cancela el análisis |
+
+### `chat.py` — prefijo `/api/chat`
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET | `/api/chat/{book_id}/history` | Historial del diálogo |
+| POST | `/api/chat/{book_id}/send` | Pregunta al libro (modo y modelo) |
+| DELETE | `/api/chat/{book_id}/clear` | Borra el historial |
+
+### `social.py` — prefijo `/api/social`
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET | `/api/social/search-users` | Busca usuarios |
+| GET | `/api/social/friends` | Amigos |
+| GET | `/api/social/requests` | Solicitudes |
+| POST | `/api/social/invite` | Invita |
+| POST | `/api/social/accept/{request_id}` | Acepta |
+| POST | `/api/social/reject/{request_id}` | Rechaza |
+| POST | `/api/social/remove/{friend_id}` | Quita un amigo |
+| GET | `/api/social/book-shares/{book_id}` | Con quién se comparte un libro |
+| POST | `/api/social/share` | Comparte un libro |
+| POST | `/api/social/unshare` | Deja de compartirlo |
+
+## 11. Integración con el agente del NAS (fuera de este repositorio)
+
+El agente de Miki **lee** la base de BookTracker en solo lectura (`libros_query.py`: qué lee, leídos por año, ficha, capítulos, personajes) y mantiene un **índice del texto completo** de los libros (`libros_texto.db`, se actualiza cada día a las 03:30) para buscar pasajes. No escribe nada en BookTracker. Detalle en la ficha del proyecto del panel (`booktracker.md`).
+
+## 12. Puntos débiles conocidos (revisión del 1/1/2027)
+
+- El audio en caché **no se invalida** al rehacer el análisis (ensayo, mapa…): puede sonar la versión anterior hasta borrar el audio.
+- **Parar** la escucha pide confirmación y borra la posición guardada; no hay «pausa larga» ni temporizador de apagado.
+- No hay **pruebas automáticas** ni integración continua; los cambios se validan a mano.
+- El PDF del análisis carga `jsPDF` desde un CDN externo en el momento de generarlo.
+- La lectura en voz alta y el podcast **requieren clave de OpenAI**; sin ella no hay audio.
+- Las tiendas online limitan las consultas automáticas: pueden responder 403/503 y entonces la sinopsis se redacta con la IA.
+- Quedan ficheros sueltos en el repositorio (`backend/app/api/analysis.py.new`, `scratch/`, `temp_db/`) y documentos históricos en la raíz.
+
+## 13. Cómo mantener esta documentación
+
+Todo cambio de funcionamiento se refleja en este documento, en el `README` (resumen), en `CHANGELOG.md` y, si cambia el uso, en `Manual_Usuario_BookTracker.md`.

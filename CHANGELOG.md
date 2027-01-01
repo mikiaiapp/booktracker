@@ -1,5 +1,38 @@
 # 📋 CHANGELOG
 
+> Historial a partir de la v2.0.2 reconstruido desde el repositorio el 1/1/2027. El detalle de cómo funciona cada cosa está en [`docs/FUNCIONAMIENTO.md`](docs/FUNCIONAMIENTO.md).
+
+## [2.11.0] - 2027-01-01
+
+### ⚙️ Análisis
+- **Modelo de Ajustes primero**; el catálogo sale de la API de cada proveedor (fuera Gemini 1.5 y Mixtral, retirados), cuota por modelo y espera automática cuando se agota.
+- **No se pasa de fase sin terminar la anterior.** Fase 1 completa = título + sinopsis; fase 7 nueva (biografía y bibliografía del autor, reutilizando la biografía si el autor ya existe).
+- **Fase 1 sin IA** salvo la sinopsis de respaldo: carátula, descripción, idioma e ISBN del propio archivo; Open Library y Google Books en paralelo; **tiendas online** (Amazon.es y TodosTusLibros) para carátula y sinopsis del editor.
+- **Capítulos según el índice** del EPUB/PDF (antes cada archivo interno era un capítulo); varios capítulos cortos por llamada; capítulos largos por trozos.
+- **3 llamadas a la IA en paralelo** (`AI_CONCURRENCY`) en resúmenes y personajes; Gemini con esfuerzo de razonamiento bajo.
+- Máximo 3 intentos por capítulo y por fase (sin bucles infinitos), errores visibles en la ficha y la cola.
+- **Redis con disco** y **retoma automática** de los análisis al arrancar el worker.
+- Corregido: `_call_ai` devolvía `(texto, modelo)` y la sinopsis y la biografía por IA no se guardaban.
+
+### 🖥️ Interfaz
+- **Ajustes unificados** (botón con la inicial): cuenta y seguridad (Face ID, contraseña, 2FA, atajo) e IA, con **cerrar sesión**.
+- **Cola de análisis**: una bola por fase (verde, naranja, gris), línea de detalle, modelo en uso y «última actividad hace X s». Las bolas también salen en las portadas.
+- **Escucha**: play/pausa/parar en la cabecera (incluye el podcast), botón en cada apartado, **lectura continua** entre apartados, nuevas lecturas (biografía del autor y mapa mental) y estado por apartado.
+- El diálogo con el libro usa los modelos reales de las claves guardadas.
+
+### 📱 Atajo del iPhone
+- Subir un PDF/EPUB compartiéndolo desde cualquier app (`POST /api/books/shortcut-upload`, clave personal). El atajo muestra el mensaje del servidor.
+
+### 🐳 Despliegue
+- `pull_policy: build` para reconstruir en cada redespliegue; `NGINX_PORT` configurable; versión `v2.11.0`.
+
+## [2.10.x] - 2026-11 a 2026-12
+- **Claves de acceso (Face ID / huella / PIN)** con WebAuthn, también en la pantalla del código.
+- **Usuarios**: verificación del correo y recuperación de contraseña por enlace; 2FA solo con app autenticadora; correo por SMTP o servicio central.
+- **Seguridad**: claves de IA cifradas y por usuario; se retira el endpoint de depuración; `SECRET_KEY` obligatoria.
+- **Móvil**: zoom con la pinza y deslizar para actualizar; menú de usuario en la barra lateral y en la cabecera.
+- Demo animada y sección «Sobre el autor» en el README.
+
 ## [2.0.2] - 2026-03-30
 
 ### ✨ Nuevas funcionalidades

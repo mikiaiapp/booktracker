@@ -163,6 +163,11 @@
             transform: translateY(-2px);
             background: var(--gold-dark);
         }
+
+        table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+        th, td { border: 1px solid var(--border); padding: 0.5rem 0.75rem; text-align: left; vertical-align: top; }
+        th { background: var(--paper-dark); }
+        blockquote.tip { border-left: 4px solid var(--gold); background: var(--paper-dark); margin: 1rem 0; padding: 0.6rem 1rem; }
     </style>
 </head>
 <body>
@@ -173,66 +178,149 @@
 
     <div class="container">
         <header>
-            <h1>BookTracker Premium</h1>
-            <div class="subtitle">Manual Oficial de Usuario v2.0</div>
+            <h1>BookTracker</h1>
+            <div class="subtitle">Manual de Usuario v2.11 · enero de 2027</div>
         </header>
 
-        <section id="intro">
-            <h2>1. Introducción</h2>
-            <p>Bienvenido a <strong>BookTracker</strong>, tu suite de análisis literario inteligente. Este manual te guiará a través de la instalación, la operativa diaria y el uso de las herramientas avanzadas impulsadas por Inteligencia Artificial.</p>
-        </section>
-
-        <section id="instalacion">
-            <h2>2. Guía de Instalación (Windows)</h2>
-            <p>Para usuarios que desean ejecutar la aplicación localmente en su PC.</p>
-            <img src="docs/images/login.png" alt="Pantalla de Acceso">
-            <ol>
-                <li><strong>Instalar Docker Desktop:</strong> Descárgalo desde docker.com. Es el motor que permite que BookTracker funcione sin configuraciones complejas.</li>
-                <li><strong>Lanzar la Aplicación:</strong> Abre la carpeta del proyecto y haz doble clic en <code>BOOKTRACKER.bat</code>.</li>
-                <li><strong>Acceso:</strong> El navegador se abrirá automáticamente en <code>http://localhost:8081</code>. No cierres la ventana negra mientras uses la aplicación.</li>
-            </ol>
-        </section>
-
-        <section id="analisis">
-            <h2>3. Operativa de Análisis</h2>
-            <img src="docs/images/dashboard.png" alt="Biblioteca Principal">
-            <p>Cuando subes un libro, este entra en una "Tubería de Análisis" que consta de 6 fases:</p>
-            <ul>
-                <li><strong>Fase 1: Ficha y Autor:</strong> Identifica el libro y busca información externa.</li>
-                <li><strong>Fase 2: Estructura de Capítulos:</strong> Divide el texto y genera resúmenes.</li>
-                <li><strong>Fase 3: Análisis de Personajes:</strong> Extrae roles y relaciones.</li>
-                <li><strong>Fase 4: Resumen Global:</strong> Ensayo completo sobre la obra.</li>
-                <li><strong>Fase 5: Mapa Mental:</strong> Estructura visual de ideas.</li>
-                <li><strong>Fase 6: Podcast:</strong> Guion y audio generado.</li>
-            </ul>
-            <div class="tip">
-                <strong>💡 Consejo Pro</strong>
-                Puedes pausar, cancelar o reintentar cualquier fase si detectas que la IA ha omitido algún detalle importante.
-            </div>
-            <img src="docs/images/book_details.png" alt="Detalles del Libro">
-        </section>
-
-        <section id="avanzado">
-            <h2>4. Herramientas Avanzadas</h2>
-            <h3>Red de Personajes</h3>
-            <p>Pulsa sobre cualquier círculo en el mapa para abrir el Panel de Detalles. Aquí verás la descripción psicológica del personaje y con quién se relaciona.</p>
-            <img src="docs/images/character_network.png" alt="Red de Personajes">
-            
-            <h3>Línea de Tiempo y Podcast</h3>
-            <p>En la pestaña "Capítulos", activa la vista de "Línea de Tiempo" para ver un recorrido visual por los hitos del libro. En "Podcast", escucha el análisis generado por expertos de IA.</p>
-            <img src="docs/images/podcast.png" alt="Análisis y Podcast">
-        </section>
-
-        <section id="faq">
-            <h2>5. Solución de Problemas</h2>
-            <ul>
-                <li><strong>El análisis se detiene:</strong> La aplicación reintentará automáticamente cuando la cuota de la IA se resetee.</li>
-                <li><strong>No aparece la portada:</strong> Usa el botón "Cambiar portada" para buscar imágenes alternativas.</li>
-            </ul>
-        </section>
+<p><strong>Versión 2.11 · enero de 2027.</strong> Este manual explica cómo se usa la aplicación. Para saber cómo funciona por dentro, consulta <a href="docs/FUNCIONAMIENTO.md"><code>docs/FUNCIONAMIENTO.md</code></a>.</p>
+<hr />
+<h2>1. Qué hace BookTracker</h2>
+<p>BookTracker es tu biblioteca personal de libros en <strong>PDF y EPUB</strong>. Al subir un libro, la IA lo analiza y te deja:</p>
+<ol>
+<li><strong>La ficha:</strong> título, autor, carátula y sinopsis.</li>
+<li><strong>Los capítulos</strong>, cada uno con su resumen y sus hechos clave.</li>
+<li><strong>Los personajes</strong>, con su psicología, evolución y relaciones.</li>
+<li><strong>Un ensayo global</strong> y un <strong>mapa mental</strong> del libro.</li>
+<li><strong>Un podcast</strong> de audio en el que dos voces comentan la obra.</li>
+<li><strong>Un diálogo</strong> para preguntarle cosas al libro.</li>
+<li><strong>Escucha en voz alta</strong> de casi todo lo anterior.</li>
+</ol>
+<p>Cada usuario usa <strong>sus propias claves de IA</strong> (se guardan cifradas).</p>
+<hr />
+<h2>2. Instalación</h2>
+<h3>En un NAS o servidor (Portainer)</h3>
+<p>Crea un <em>stack</em> desde el repositorio de GitHub y define <code>SECRET_KEY</code> (obligatoria), <code>APP_URL</code>, <code>NGINX_PORT</code> (8080 por defecto) y el correo (<code>SMTP_*</code>). Detalle en el <code>README</code>.</p>
+<h3>En Windows</h3>
+<ol>
+<li>Instala <strong>Docker Desktop</strong>.</li>
+<li>Abre la carpeta del proyecto y haz doble clic en <code>BOOKTRACKER.bat</code>.</li>
+<li>El navegador se abrirá en <code>http://localhost:8081</code>. No cierres la ventana negra mientras uses la aplicación.</li>
+</ol>
+<p><img alt="Pantalla de Acceso" src="docs/images/login.png" /></p>
+<hr />
+<h2>3. Primeros pasos</h2>
+<ol>
+<li><strong>Regístrate</strong> y verifica tu correo con el enlace que recibirás.</li>
+<li>Pulsa el botón con <strong>tu inicial</strong> (arriba a la derecha en el móvil; abajo a la izquierda en el ordenador). Se abre <strong>Ajustes</strong>.</li>
+<li>En la pestaña <strong>Inteligencia artificial</strong>, pega tu clave de <strong>Google Gemini</strong> (gratuita en <a href="https://aistudio.google.com/">Google AI Studio</a>), de <strong>Groq</strong> o de <strong>OpenAI</strong>, y elige el <strong>modelo predeterminado</strong> (la lista muestra los modelos que tu proveedor ofrece de verdad). Para el audio hace falta una clave de <strong>OpenAI</strong>.</li>
+<li>Ya puedes subir tu primer libro.</li>
+</ol>
+<h3>Ajustes</h3>
+<p>Todo está en un solo sitio:
+*   <strong>Cerrar sesión</strong>, siempre visible arriba.
+*   <strong>Cuenta y seguridad:</strong> <strong>Face ID / huella</strong> (entrar sin contraseña ni código), cambio de contraseña, verificación en dos pasos y el <strong>atajo del iPhone</strong>.
+*   <strong>Inteligencia artificial:</strong> claves, modelo predeterminado, <strong>voz</strong> y <strong>velocidad</strong> de lectura.</p>
+<hr />
+<h2>4. Subir libros</h2>
+<ul>
+<li>Botón <strong>Subir libro</strong>: arrastra uno o <strong>varios</strong> archivos a la vez.</li>
+<li><strong>Desde el iPhone</strong>: con el atajo (Ajustes → <em>Atajo para iPhone / iPad</em>) subes un PDF o EPUB compartiéndolo desde cualquier app.</li>
+<li>También puedes crear una <strong>ficha sin archivo</strong> y adjuntarlo después.</li>
+</ul>
+<p><img alt="Vista de la Biblioteca" src="docs/images/dashboard.png" /></p>
+<p>En la <strong>Biblioteca</strong> puedes buscar por título o autor y filtrar por estado de lectura (<em>Por leer, Leyendo, Leídos, Compartidos</em>) o por estado del análisis (<em>Analizados, A medias, Procesando</em>). El lápiz de cada portada permite cambiarla.</p>
+<hr />
+<h2>5. El análisis</h2>
+<p>Cada libro pasa por estas fases, <strong>en orden y sin saltarse ninguna</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Fase</th>
+<th>Qué hace</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>1 · Ficha</strong></td>
+<td>Título, autor, carátula y sinopsis (del propio archivo, de bibliotecas y tiendas online; si falta la sinopsis, la redacta la IA con el principio del libro)</td>
+</tr>
+<tr>
+<td><strong>2 · Capítulos</strong></td>
+<td>Divide el libro según su índice</td>
+</tr>
+<tr>
+<td><strong>3 · Resúmenes</strong></td>
+<td>Resume cada capítulo (varios a la vez, para ir más rápido)</td>
+</tr>
+<tr>
+<td><strong>4 · Personajes</strong></td>
+<td>Extrae los personajes y su ficha</td>
+</tr>
+<tr>
+<td><strong>5 · Ensayo y mapa mental</strong></td>
+<td>Ensayo global y mapa de ideas</td>
+</tr>
+<tr>
+<td><strong>6 · Podcast</strong></td>
+<td>Guion y audio con dos voces</td>
+</tr>
+<tr>
+<td><strong>7 · Autor</strong></td>
+<td>Biografía y bibliografía del autor (si el autor ya está en tu biblioteca, solo se actualiza la bibliografía)</td>
+</tr>
+</tbody>
+</table>
+<h3>La cola de análisis</h3>
+<p>Pulsa el botón de capas de la Biblioteca. Verás, para el libro que se está procesando:
+*   <strong>Siete bolas</strong>, una por fase: 🟢 hecha · 🟠 en curso o a medias · ⚪ sin empezar. Las mismas bolas aparecen en la portada de los libros que se están analizando o quedaron a medias.
+*   Qué está haciendo <strong>ahora</strong> (por ejemplo, «Buscando el libro en Google Books…»), el modelo de IA que trabaja y <strong>«última actividad hace X s»</strong>. Si pasan más de 2 minutos sin novedades, te avisa en naranja.
+*   Botones para <strong>pausar</strong>, <strong>reanudar</strong>, <strong>quitar</strong> un libro o <strong>parar todo</strong>.</p>
+<p>Si la cuota de la IA se agota, el análisis <strong>espera a que se renueve y continúa solo</strong>. Si reinicias o actualizas la aplicación, <strong>retoma los análisis en curso</strong>. Un capítulo que no se puede resumir tras 3 intentos se marca como fallido (se ve en la ficha) y el análisis sigue.</p>
+<p><img alt="Ficha del Libro" src="docs/images/book_details.png" /></p>
+<blockquote class="tip">
+<p><strong>Consejo:</strong> Cada pestaña del libro tiene una barra de fase con un botón para <strong>rehacer</strong> esa parte si no te convence.</p>
+</blockquote>
+<hr />
+<h2>6. La pantalla del libro</h2>
+<ul>
+<li><strong>Ficha:</strong> sinopsis y biografía del autor.</li>
+<li><strong>Capítulos:</strong> lista o <strong>línea de tiempo</strong>, con el resumen y los hechos clave de cada uno.</li>
+<li><strong>Personajes:</strong> red interactiva; pulsa un círculo para ver su ficha (rol, personalidad, evolución, relaciones y citas).</li>
+<li><strong>Resumen global</strong> y <strong>Mapa mental</strong> (ramas que se expanden, pantalla completa).</li>
+<li><strong>Podcast:</strong> reproductor, guion y descarga del MP3.</li>
+<li><strong>Diálogo:</strong> pregunta al libro en cuatro modos (<em>Erudito, Escritor, Crítico, Para niños</em>) y con el modelo que elijas; puedes dictar con la voz.</li>
+<li><strong>Referencias:</strong> enlaces a Google, Wikipedia, Goodreads, Lecturalia y Amazon.</li>
+</ul>
+<p><img alt="Red de Personajes" src="docs/images/character_network.png" /></p>
+<p>En la cabecera puedes puntuar con estrellas, marcar el estado de lectura, <strong>generar un PDF</strong> del análisis, <strong>compartirlo con amigos</strong> y cambiar la carátula.</p>
+<hr />
+<h2>7. Escuchar el libro</h2>
+<p>Casi todo se puede escuchar en voz alta (hace falta clave de OpenAI; el audio se guarda para no volver a generarlo).</p>
+<ul>
+<li><strong>En cada apartado</strong> hay un botón <strong>Escuchar</strong>: sinopsis, biografía del autor, cada capítulo, cada personaje, resumen global, mapa mental y podcast. Mientras suena aparecen <strong>Pausar</strong> y <strong>Parar</strong>.</li>
+<li><strong>En la cabecera del libro</strong> están siempre <strong>play/pausa</strong> y <strong>parar</strong>: controlan lo que suene, también el podcast, aunque cambies de pestaña. Si no suena nada, <strong>play</strong> reanuda lo último o empieza el apartado que estás viendo. Al lado se muestra qué está sonando.</li>
+<li><strong>Seguir:</strong> con la casilla activada, al acabar un apartado pasa al siguiente: <em>Sinopsis → Autor → Capítulos → Personajes → Resumen global → Mapa mental</em>. Los capítulos y los personajes avanzan de uno en uno automáticamente.</li>
+<li><strong>Se recuerda por dónde ibas</strong>, también en otro dispositivo. <strong>Parar</strong> borra la posición.</li>
+<li>En el móvil sigue sonando con la pantalla bloqueada y puedes usar los controles del sistema.</li>
+</ul>
+<hr />
+<h2>8. Autores y amigos</h2>
+<ul>
+<li><strong>Autores:</strong> biografía, bibliografía con carátulas y sinopsis (puedes <strong>añadir</strong> un libro a tu biblioteca), y herramientas para <strong>fusionar</strong> autores o quitar duplicados.</li>
+<li><strong>Amigos:</strong> busca usuarios, invítalos y <strong>comparte</strong> libros. Los compartidos aparecen en la Biblioteca como <em>Compartido</em> (solo lectura); si quien escucha no tiene clave de OpenAI, el audio usa la del propietario.</li>
+</ul>
+<hr />
+<h2>9. Solución de problemas</h2>
+<ul>
+<li><strong>El análisis se detiene:</strong> puede ser la cuota de la IA; la cola lo indica y reintenta sola. Si la cola muestra un error en una fase, se queda ahí hasta que se resuelva (clave sin saldo, modelo no disponible…).</li>
+<li><strong>Falta la sinopsis o la carátula:</strong> se buscan en varias fuentes; si no aparecen, usa el lápiz de la portada o <em>rehacer</em> la fase 1.</li>
+<li><strong>No hay audio:</strong> comprueba que tienes una clave de <strong>OpenAI</strong> en Ajustes.</li>
+<li><strong>Un capítulo sale «fallido»:</strong> usa <em>Resumir</em> en ese capítulo para reintentarlo.</li>
+<li><strong>La app del móvil se ve antigua tras una actualización:</strong> recárgala para que no use la versión en caché.</li>
+</ul>
 
         <footer>
-            Manual generado por Antigravity para BookTracker v2.0 - © 2026
+            Manual de BookTracker v2.11 - © 2027
         </footer>
     </div>
 
