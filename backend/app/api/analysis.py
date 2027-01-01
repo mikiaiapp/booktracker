@@ -1099,8 +1099,11 @@ async def get_tts_audio(
                 cached_file_found = exact_p
                 break
 
-        # B. Coincidencia con cualquier voz previa generada para este elemento
-        if not cached_file_found:
+        # B. Audio de otra voz: SOLO si no hay clave para generarlo con la voz elegida (p. ej. libro compartido sin
+        #    claves propias). Con clave se genera con la voz elegida, para que todo suene con la misma voz.
+        from app.services.tts_service import engine_for as _engine_for
+        sin_clave = not (gemini_key if _engine_for(voice) == "gemini" else openai_key)
+        if not cached_file_found and sin_clave:
             patterns = [f"tts_{safe_source_id}_{type}"]
             if type == "chapter":
                 patterns = [
@@ -1126,7 +1129,7 @@ async def get_tts_audio(
                     break
 
         # C. Búsqueda recursiva en AUDIO_DIR si es compartido
-        if not cached_file_found and is_shared:
+        if not cached_file_found and is_shared and sin_clave:
             patterns = [f"tts_{safe_source_id}_{type}"]
             if type == "chapter":
                 patterns = [

@@ -15,6 +15,7 @@
 - **Bibliografía sin duplicados**: una entrada por obra (nuevas ediciones, reediciones y traducciones se unen; ISBN-10/13 igualados; la IA solo agrupa y nunca une volúmenes distintos). Estado claro de cada obra (analizada, en análisis, sin analizar, fuera de la biblioteca) y resumen de totales.
 
 ### 🔊 Voz
+- **Misma voz en todo**: el audio en caché de *otra* voz solo se reutiliza si no hay clave para generarlo con la voz elegida (libros compartidos sin claves propias). Antes, un audio antiguo de otra voz (p. ej. la sinopsis) ganaba a la voz elegida en Ajustes.
 - **Pestaña Capítulos sin botonera duplicada**: se quitan Escuchar/Pausar/Parar de la cabecera de la pestaña (quedan los de la cabecera del libro y los de cada capítulo).
 - **Precarga del siguiente apartado**: mientras suena uno (con «Seguir» activado) se pide ya el audio del siguiente para que el servidor lo genere y lo guarde; al llegar su turno arranca al instante. Trozos de Gemini a 1.500 caracteres.
 - **Audio que arranca antes**: el texto se divide en trozos pequeños (2.200 caracteres en Gemini) que se sintetizan **en paralelo** (4 a la vez, en Gemini y en OpenAI) y se unen en orden; el tiempo de espera es el del trozo más lento, no la suma.
