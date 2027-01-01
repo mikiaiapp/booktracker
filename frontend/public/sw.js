@@ -1,4 +1,4 @@
-const CACHE_NAME = 'booktracker-v1';
+const CACHE_NAME = 'booktracker-v2';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
