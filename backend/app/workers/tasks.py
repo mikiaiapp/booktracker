@@ -149,6 +149,8 @@ async def _dispatch_next(db, user_id, book_id, force=False):
         return
 
     print(f"[WORKER] Análisis finalizado con éxito para {book_id}")
+    if book.author and not book.author_bibliography:
+        fetch_bibliography_task.delay(user_id, book_id)  # lo más lento y menos importante, al final
     if book.error_msg and "no se pudieron resumir" not in book.error_msg:
         book.error_msg = None
         await db.commit()
@@ -594,6 +596,27 @@ def process_book_phase6(self, user_id: str, book_id: str, force: bool = False):
 
 
 # --- MANTENIMIENTO Y OTROS ---
+
+@celery_app.task(name="fetch_bibliography_task")
+def fetch_bibliography_task(user_id: str, book_id: str):
+    """Bibliografía del autor en segundo plano, cuando el análisis del libro ya ha terminado."""
+    async def _fb():
+        async for db in get_user_db(user_id):
+            book = (await db.execute(select(Book).where(Book.id == book_id))).scalar_one_or_none()
+            if not book or not book.author or book.author_bibliography:
+                return
+            from app.services.book_identifier import get_author_bibliography
+            keys = await _get_user_api_keys(user_id)
+            try:
+                biblio = await get_author_bibliography(book.author, api_keys=keys)
+            except Exception as e:
+                print(f"[WORKER] Bibliografía de {book.author}: {e}")
+                return
+            if biblio:
+                book.author_bibliography = biblio
+                await db.commit()
+    return run_async(_fb())
+
 
 @celery_app.task(name="resume_book_task")
 def resume_book_task(user_id: str, book_id: str):

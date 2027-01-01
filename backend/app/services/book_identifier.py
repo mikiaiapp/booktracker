@@ -49,7 +49,8 @@ async def identify_book(file_path: str, file_type: str, fallback_title: str, cov
             await on_stage(meta, label)
 
     metadata = await search_book_metadata(title, author, api_keys=api_keys, on_stage=stage,
-                                          covers_dir=covers_dir, book_id=book_id, file_hints=hints, on_step=on_step)
+                                          covers_dir=covers_dir, book_id=book_id, file_hints=hints, on_step=on_step,
+                                          with_bibliography=False)  # la bibliografía va al final, en segundo plano
     if file_cover and not metadata.get("cover_local"):
         metadata["cover_local"] = file_cover
     return metadata
@@ -136,7 +137,7 @@ async def extract_file_hints(file_path: str, file_type: str) -> dict:
 
 async def search_book_metadata(title: str, author: Optional[str] = None, api_keys: dict = None, on_stage=None,
                                covers_dir: Optional[str] = None, book_id: Optional[str] = None,
-                               file_hints: Optional[dict] = None, on_step=None) -> dict:
+                               file_hints: Optional[dict] = None, on_step=None, with_bibliography: bool = True) -> dict:
     step = on_step or (lambda _m: None)
     query = f"{title} {author or ''}".strip()
     metadata = {"title": title, "author": author}
@@ -234,7 +235,7 @@ Si no conoces este libro, responde solo: DESCONOCIDO."""
                     print(f"Wikipedia error: {e}")
 
             author_name = metadata.get("author") or author
-            if author_name:
+            if author_name and with_bibliography:
                 step("Reuniendo la bibliografía del autor (Google Books y Open Library)…")
                 try:
                     biblio = await get_author_bibliography(author_name, api_keys=api_keys, on_step=step)
@@ -824,7 +825,7 @@ async def get_author_bibliography(author_name: str, api_keys: dict = None, on_st
         async with semaphore:
             hechos += 1
             if on_step:
-                on_step(f"Bibliografía del autor: título {hechos} de {min(len(entries), 40)}…")
+                on_step(f"Bibliografía del autor: título {hechos} de {min(len(entries), 15)}…")
             # Solo intentamos normalizar si no parece español y es un título corto
             # para no gastar tokens en libros que ya están bien.
             if ia_disponible and entry.get("lang") != "es" and len(entry["title"]) < 100:
@@ -840,8 +841,8 @@ async def get_author_bibliography(author_name: str, api_keys: dict = None, on_st
 
     # Solo procesamos los primeros 40 libros para no saturar la API en una sola ráfaga
     # El resto se devuelven tal cual.
-    to_process = entries[:40]
-    others = entries[40:]
+    to_process = entries[:15]
+    others = entries[15:]
 
     processed = await _asyncio.gather(*[_process_entry(e) for e in to_process],
                                        return_exceptions=True)
