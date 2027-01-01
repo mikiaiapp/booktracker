@@ -630,75 +630,68 @@ export default function AuthorsPage() {
                 )}
 
                 {/* --- SECCIÓN 2: OTRAS OBRAS (Bibliografía externa) --- */}
-                {biblioFilter !== 'analyzed' && uniqueBiblio(selected.bibliography).filter(item => {
-                  const title = typeof item === 'string' ? item : item.title
-                  if (!title || title.trim() === '') return false
-                  return !isAlreadyInApp(item, selected.books)
-                }).length > 0 && (
-                  <div className="biblio-subcategory" style={{ marginTop: '2.5rem' }}>
-                    <h4>Otras obras del autor</h4>
-                    <div className="refs-grid">
-                      {uniqueBiblio(selected.bibliography)
-                        .filter(item => {
-                          const title = typeof item === 'string' ? item : item.title
-                          if (!title || title.trim() === '') return false
-                          return !isAlreadyInApp(item, selected.books)
-                        })
-                        .sort((a, b) => (b.year || 0) - (a.year || 0)) // Orden cronológico desc
-                        .map((item, i) => {
-                          const title = typeof item === 'string' ? item : item.title
-                          const isbn = typeof item === 'string' ? null : item.isbn
-                          const year = typeof item === 'string' ? null : item.year
-                          const cover_url = typeof item === 'string' ? null : item.cover_url
-                          const key = isbn || title
-                          const isCreating = creating[key]
-                          return (
-                            <div key={i} className="ref-item" style={{ position: 'relative', opacity: 0.85, background: 'rgba(255,255,255,0.4)' }}>
-                              <div className="ref-cover">
-                                <BookCover
-                                  src={cover_url || null}
-                                  isbn={isbn}
-                                  title={title}
-                                  author={selected.name}
-                                  alt={title}
-                                  size={60}
-                                />
-                              </div>
-                              <div className="ref-info">
-                                <h4 className="ref-title">{title}</h4>
-                                {year && <span className="ref-year">{year}</span>}
-                                <span className="status-pill fuera">○ NO ANALIZADO · fuera de la biblioteca</span>
-                              </div>
-                              <button
-                                className="ref-add-btn"
-                                onClick={() => handleAddShell(item, selected.name)}
-                                disabled={isCreating}
-                                title="Añadir a mi biblioteca"
-                                style={{
-                                  position: 'absolute',
-                                  top: '0.5rem',
-                                  right: '0.5rem',
-                                  background: 'var(--gold)',
-                                  border: 'none',
-                                  borderRadius: '50%',
-                                  width: '26px',
-                                  height: '26px',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  cursor: 'pointer',
-                                  color: 'var(--ink)',
-                                  boxShadow: '0 2px 6px rgba(0,0,0,0.1)'
-                                }}
-                              >
-                                {isCreating ? '…' : <Plus size={15} />}
-                              </button>
-                            </div>
-                          )
-                        })}
-                    </div>
-                  </div>
-                )}
+                {biblioFilter !== 'analyzed' && (() => {
+                  const otras = uniqueBiblio(selected.bibliography)
+                    .filter(item => !isAlreadyInApp(item, selected.books))
+                    .sort((a, b) => (b.year || 0) - (a.year || 0)) // Orden cronológico desc
+                  const propias = otras.filter(i => !i.foreign)
+                  const extranjeras = otras.filter(i => i.foreign)
+                  const IDIOMAS = { fin: 'finés', fre: 'francés', fra: 'francés', eng: 'inglés', ger: 'alemán', deu: 'alemán', ita: 'italiano', por: 'portugués', dut: 'neerlandés', nld: 'neerlandés', swe: 'sueco', nor: 'noruego', dan: 'danés', pol: 'polaco', rus: 'ruso', tur: 'turco', heb: 'hebreo', gre: 'griego', ell: 'griego', cze: 'checo', ces: 'checo', hun: 'húngaro', rum: 'rumano', ron: 'rumano', jpn: 'japonés', kor: 'coreano', chi: 'chino', zho: 'chino' }
+                  const card = (item, i) => {
+                    const { title, isbn, year, cover_url } = item
+                    const key = isbn || title
+                    const isCreating = creating[key]
+                    return (
+                      <div key={i} className="ref-item" style={{ position: 'relative', opacity: 0.85, background: 'rgba(255,255,255,0.4)' }}>
+                        <div className="ref-cover">
+                          <BookCover src={cover_url || null} isbn={isbn} title={title} author={selected.name} alt={title} size={60} />
+                        </div>
+                        <div className="ref-info">
+                          <h4 className="ref-title">{title}</h4>
+                          {year && <span className="ref-year">{year}</span>}
+                          {item.foreign
+                            ? <span className="status-pill fuera">Edición en {IDIOMAS[item.edlang] || item.edlang || 'otro idioma'}</span>
+                            : <span className="status-pill fuera">○ NO ANALIZADO · fuera de la biblioteca</span>}
+                        </div>
+                        <button
+                          className="ref-add-btn"
+                          onClick={() => handleAddShell(item, selected.name)}
+                          disabled={isCreating}
+                          title="Añadir a mi biblioteca"
+                          style={{
+                            position: 'absolute', top: '0.5rem', right: '0.5rem', background: 'var(--gold)', border: 'none',
+                            borderRadius: '50%', width: '26px', height: '26px', display: 'flex', alignItems: 'center',
+                            justifyContent: 'center', cursor: 'pointer', color: 'var(--ink)', boxShadow: '0 2px 6px rgba(0,0,0,0.1)'
+                          }}
+                        >
+                          {isCreating ? '…' : <Plus size={15} />}
+                        </button>
+                      </div>
+                    )
+                  }
+                  if (!otras.length) return null
+                  return (
+                    <>
+                      {propias.length > 0 && (
+                        <div className="biblio-subcategory" style={{ marginTop: '2.5rem' }}>
+                          <h4>Otras obras del autor</h4>
+                          <div className="refs-grid">{propias.map(card)}</div>
+                        </div>
+                      )}
+                      {extranjeras.length > 0 && (
+                        <details className="biblio-subcategory" style={{ marginTop: '2rem' }}>
+                          <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
+                            Ediciones en otros idiomas ({extranjeras.length})
+                          </summary>
+                          <p style={{ fontSize: '0.8rem', color: 'var(--mist)', margin: '0.5rem 0 1rem' }}>
+                            Traducciones de obras del autor a otros idiomas, con el título de esa edición. Normalmente son una obra que ya conoces.
+                          </p>
+                          <div className="refs-grid">{extranjeras.map(card)}</div>
+                        </details>
+                      )}
+                    </>
+                  )
+                })()}
               </div>
             )}
           </motion.div>

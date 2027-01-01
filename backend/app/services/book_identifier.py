@@ -1147,3 +1147,29 @@ async def enrich_work(title: str, author: Optional[str] = None, isbn: Optional[s
     if isbns:
         out["isbn"] = isbns[0]
     return out
+
+
+async def edition_info(isbn: str) -> dict:
+    """Datos reales de una edición por ISBN (Open Library): título, idioma (código de 3 letras) y año. {} si no consta."""
+    code = re.sub(r"[^0-9Xx]", "", isbn or "")
+    if not code:
+        return {}
+    try:
+        async with httpx.AsyncClient(timeout=15, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0"}) as c:
+            r = await c.get(f"https://openlibrary.org/isbn/{code}.json")
+            if r.status_code != 200:
+                return {}
+            d = r.json()
+    except Exception as e:
+        print(f"[EDICIÓN] {code}: {e}")
+        return {}
+    langs = [str(l.get("key", "")).rsplit("/", 1)[-1] for l in d.get("languages", []) if isinstance(l, dict)]
+    y = re.search(r"(1[4-9]\d\d|20\d\d)", str(d.get("publish_date", "")))
+    out = {}
+    if d.get("title"):
+        out["title"] = str(d["title"]).strip()
+    if langs:
+        out["lang"] = langs[0]
+    if y:
+        out["year"] = int(y.group(1))
+    return out

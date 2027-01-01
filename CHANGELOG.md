@@ -4,6 +4,9 @@
 
 ## [2.12.0] - 2027-01-01
 
+### 🌍 Ediciones en otros idiomas
+- Las obras de la bibliografía que son **ediciones en otro idioma** (se detecta con el idioma real del ISBN en Open Library) se guardan con el **título real de esa edición** y salen aparte, en «Ediciones en otros idiomas (N)» con la etiqueta «Edición en finés/francés…». Antes la IA les inventaba un título en español (p. ej. «La sirena» era la edición finesa «Purppuraverkko» de «La red púrpura»).
+
 ### 🖼️ Datos que faltan (carátula, sinopsis y año)
 - Una tarea diaria (al abrir la app) completa **año de publicación, carátula y sinopsis** de los libros y fichas que no los tienen y de las **obras de las bibliografías de los autores**, con Open Library, Apple Books (ebooks en español) y Google Books (con espera si limita). Las tiendas online (Amazon, TodosTusLibros) bloquean las consultas desde el servidor y no se usan aquí. Limpia el título de búsqueda (punto final, repetición bilingüe). Si no hay coincidencia segura de título y autor, no se rellena nada.
 

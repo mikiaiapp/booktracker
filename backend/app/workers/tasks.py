@@ -925,7 +925,7 @@ def fill_years_task(user_id: str):
     bibliografías de los autores; y limpia las bibliografías sin unificar. Tolerante y lenta a propósito (las fuentes limitan).
     """
     async def _fy():
-        from app.services.book_identifier import enrich_work, download_cover
+        from app.services.book_identifier import enrich_work, download_cover, edition_info
         from app.workers.queue_manager import _r
         async for db in get_user_db(user_id):
             books = (await db.execute(select(Book))).scalars().all()
@@ -983,7 +983,23 @@ def fill_years_task(user_id: str):
                 hechos.add((b.author or "").lower())
                 cambiado, nueva, intentos = False, [], 0
                 for e in bib:
-                    if (isinstance(e, dict) and e.get("title") and not (e.get("year") and e.get("cover_url") and e.get("synopsis"))
+                    # Edición por ISBN: idioma y título reales. Las ediciones en otro idioma se marcan (`foreign`) y conservan su
+                    # título de verdad (un título «traducido» por la IA era inventado: «La sirena» era la edición finesa de «La red púrpura»)
+                    if isinstance(e, dict) and e.get("isbn") and "edlang" not in e:
+                        info = await edition_info(e["isbn"])
+                        await asyncio.sleep(1)
+                        e = dict(e)
+                        e["edlang"] = info.get("lang", "")
+                        if info.get("lang") and info["lang"] not in ("spa", "cat", "glg", "eus"):
+                            e["foreign"] = True
+                            if info.get("title") and info["title"] != e.get("title"):
+                                e["aliases"] = sorted(set(e.get("aliases") or []) | {e["title"]})
+                                e["title"] = info["title"]
+                            if info.get("year") and not e.get("year"):
+                                e["year"] = info["year"]
+                        cambiado = True
+                    if (isinstance(e, dict) and e.get("title") and not e.get("foreign")
+                            and not (e.get("year") and e.get("cover_url") and e.get("synopsis"))
                             and intentos < 25 and not r.get(f"btq:{user_id}:enrb:{(b.author or '').lower()}|{e['title'].lower()}")):
                         r.set(f"btq:{user_id}:enrb:{(b.author or '').lower()}|{e['title'].lower()}", "1", ex=7 * 86400)
                         intentos += 1
