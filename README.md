@@ -39,7 +39,16 @@ Para que BookTracker pueda "leer" y "pensar", necesita una llave de acceso:
 2.  Haz clic en tu nombre/avatar **abajo a la izquierda** → **Claves de IA**.
 3.  Introduce una clave de **Google Gemini** (recomendado por su gran ventana de contexto) o **Groq**.
     Cada usuario usa **sus propias claves** (menú de usuario → *Claves de IA*): se guardan cifradas y nunca se devuelven completas. Solo en un libro compartido, el audio puede generarse con la clave de OpenAI del propietario del libro si quien lo escucha no tiene la suya; nunca se usan las claves del servidor ni las de otros usuarios.
-4.  ¡Listo! Ya puedes subir tu primer libro.
+4.  **Elige el modelo predeterminado** en esa misma pantalla: la lista sale de los modelos que tu proveedor ofrece de verdad con tu clave. Ese modelo se usa para **todo el análisis**; si falla o se agota su cuota, la app prueba los demás modelos de los proveedores cuya clave hayas guardado.
+5.  ¡Listo! Ya puedes subir tu primer libro.
+
+### Cómo analiza un libro (6 fases)
+1. **Identificación:** título, autor, carátula y sinopsis (del propio EPUB/PDF y de bibliotecas online; si falta, la redacta la IA). Cada dato se guarda en cuanto se obtiene, sin esperar a la biografía ni a la bibliografía del autor.
+2. **Estructura:** capítulos según el índice del libro (los archivos internos del EPUB que no son capítulos se unen al anterior).
+3. **Resúmenes:** varios capítulos cortos por llamada; los largos se dividen según el contexto del modelo. Un capítulo que falla 3 veces se marca como fallido y el análisis continúa (se ve en la ficha).
+4. **Personajes**, 5. **Ensayo y mapa mental**, 6. **Podcast**.
+
+Si la cuota de la IA se agota, el análisis espera a que se renueve y sigue solo. La cola de Redis se guarda en disco (`data/redis`): si reinicias o redespliegas, **los análisis en curso se retoman** donde estaban.
 
 > **En el móvil** el menú de usuario es el icono de la cabecera, y puedes ampliar con la pinza y deslizar hacia abajo desde arriba para actualizar.
 

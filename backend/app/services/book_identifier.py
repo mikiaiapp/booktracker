@@ -15,24 +15,69 @@ import fitz  # PyMuPDF
 from app.core.config import settings
 
 
-async def identify_book(file_path: str, file_type: str, fallback_title: str, covers_dir: Optional[str] = None, book_id: Optional[str] = None, api_keys: dict = None) -> dict:
+async def identify_book(file_path: str, file_type: str, fallback_title: str, covers_dir: Optional[str] = None,
+                        book_id: Optional[str] = None, api_keys: dict = None, on_stage=None) -> dict:
+    """
+    Identifica el libro. `on_stage(meta, etiqueta)` (async, opcional) se llama cada vez que hay datos
+    nuevos útiles (título, carátula, sinopsis…) para que se guarden al momento.
+    """
     hints = await extract_file_hints(file_path, file_type)
     title = hints.get("title") or fallback_title
     author = hints.get("author")
-    metadata = await search_book_metadata(title, author, api_keys=api_keys)
-    if metadata.get("cover_url") and covers_dir and book_id:
-        local_cover = await download_cover(metadata["cover_url"], covers_dir, book_id)
-        if local_cover:
-            metadata["cover_local"] = local_cover
+
+    # Carátula del propio archivo: sirve desde el primer momento (y de respaldo si no hay una online)
+    file_cover = None
+    if hints.get("cover_bytes") and covers_dir and book_id:
+        file_cover = _save_cover_bytes(hints["cover_bytes"], covers_dir, book_id)
+
+    base = {"title": title, "author": author}
+    if hints.get("description") and len(hints["description"]) > 80:
+        base["synopsis"] = hints["description"]
+    for k in ("language", "isbn"):
+        if hints.get(k):
+            base[k] = hints[k]
+    if file_cover:
+        base["cover_local"] = file_cover
+    if on_stage:
+        await on_stage(base, "Datos del archivo leídos")
+
+    async def stage(meta: dict, label: str):
+        meta = dict(meta)
+        meta.pop("_ol_author_key", None)
+        if on_stage:
+            await on_stage(meta, label)
+
+    metadata = await search_book_metadata(title, author, api_keys=api_keys, on_stage=stage,
+                                          covers_dir=covers_dir, book_id=book_id, file_hints=hints)
+    if file_cover and not metadata.get("cover_local"):
+        metadata["cover_local"] = file_cover
     return metadata
 
 
+def _save_cover_bytes(data: bytes, covers_dir: str, book_id: str) -> Optional[str]:
+    """Guarda unos bytes de imagen como JPEG en la carpeta de carátulas."""
+    import time
+    try:
+        jpeg = _bytes_to_jpeg(data)
+        if len(jpeg) < 1500:
+            return None
+        os.makedirs(covers_dir, exist_ok=True)
+        path = os.path.join(covers_dir, f"{book_id}_cover_{int(time.time())}.jpg")
+        with open(path, "wb") as f:
+            f.write(jpeg)
+        return path
+    except Exception as e:
+        print(f"Cover save error: {e}")
+        return None
+
+
 async def extract_file_hints(file_path: str, file_type: str) -> dict:
+    """Título, autor, descripción, idioma, ISBN y carátula que trae el propio archivo."""
     hints = {}
     try:
         if file_type == "pdf":
             doc = fitz.open(file_path)
-            meta = doc.metadata
+            meta = doc.metadata or {}
             hints["title"] = meta.get("title") or ""
             hints["author"] = meta.get("author") or ""
             if not hints["title"] and doc.page_count > 0:
@@ -40,21 +85,60 @@ async def extract_file_hints(file_path: str, file_type: str) -> dict:
                 lines = [l.strip() for l in text.split("\n") if l.strip()]
                 if lines:
                     hints["title"] = lines[0][:100]
+            if doc.page_count > 0:
+                try:
+                    hints["cover_bytes"] = doc[0].get_pixmap(matrix=fitz.Matrix(1.6, 1.6)).tobytes("jpeg")
+                except Exception as e:
+                    print(f"PDF cover render error: {e}")
             doc.close()
         elif file_type == "epub":
             import ebooklib
             from ebooklib import epub
             book = epub.read_epub(file_path)
-            hints["title"] = book.get_metadata("DC", "title")[0][0] if book.get_metadata("DC", "title") else ""
-            hints["author"] = book.get_metadata("DC", "creator")[0][0] if book.get_metadata("DC", "creator") else ""
+
+            def dc(name):
+                vals = book.get_metadata("DC", name)
+                return (vals[0][0] or "").strip() if vals else ""
+
+            hints["title"] = dc("title")
+            hints["author"] = dc("creator")
+            hints["language"] = dc("language")[:10]
+            desc = dc("description")
+            if desc:
+                from bs4 import BeautifulSoup
+                hints["description"] = BeautifulSoup(desc, "html.parser").get_text(" ", strip=True)
+            ident = dc("identifier").replace("-", "")
+            if re.fullmatch(r"\d{13}|\d{9}[\dXx]", ident.replace("urn:isbn:", "")):
+                hints["isbn"] = ident.replace("urn:isbn:", "")
+
+            cover = None
+            for item in book.get_items_of_type(ebooklib.ITEM_COVER):
+                cover = item
+                break
+            if cover is None:
+                for _n, attrs in (book.get_metadata("OPF", "cover") or []):
+                    cand = book.get_item_with_id((attrs or {}).get("content", ""))
+                    if cand is not None:
+                        cover = cand
+                        break
+            if cover is None:
+                for item in book.get_items_of_type(ebooklib.ITEM_IMAGE):
+                    if "cover" in (item.get_name() or "").lower() or "portada" in (item.get_name() or "").lower():
+                        cover = item
+                        break
+            if cover is not None:
+                hints["cover_bytes"] = cover.get_content()
     except Exception as e:
         print(f"Error extracting hints: {e}")
     return hints
 
 
-async def search_book_metadata(title: str, author: Optional[str] = None, api_keys: dict = None) -> dict:
+async def search_book_metadata(title: str, author: Optional[str] = None, api_keys: dict = None, on_stage=None,
+                               covers_dir: Optional[str] = None, book_id: Optional[str] = None,
+                               file_hints: Optional[dict] = None) -> dict:
     query = f"{title} {author or ''}".strip()
     metadata = {"title": title, "author": author}
+    file_hints = file_hints or {}
 
     async with httpx.AsyncClient(timeout=20, follow_redirects=True) as client:
         try:
@@ -86,7 +170,21 @@ async def search_book_metadata(title: str, author: Optional[str] = None, api_key
             except Exception as e:
                 print(f"GB cover upgrade error: {e}")
 
-        # Generate AI synopsis if missing or too short
+        # La descripción del propio archivo vale si es mejor que la de las bibliotecas online
+        desc = file_hints.get("description") or ""
+        if len(desc) > len(metadata.get("synopsis") or ""):
+            metadata["synopsis"] = desc
+
+        # Carátula online: se descarga ya para que la ficha la tenga cuanto antes
+        if metadata.get("cover_url") and covers_dir and book_id:
+            try:
+                local = await download_cover(metadata["cover_url"], covers_dir, book_id)
+                if local:
+                    metadata["cover_local"] = local
+            except Exception as e:
+                print(f"Cover error: {e}")
+
+        # Sinopsis con la IA de Ajustes si falta o es muy corta
         if not metadata.get("synopsis") or len(metadata.get("synopsis", "")) < 200:
             try:
                 from app.services.ai_analyzer import _call_ai
@@ -102,13 +200,18 @@ Autor: {book_author}
 {f"Género: {genre}" if genre else ""}
 
 Incluye: argumento principal, contexto histórico o social si es relevante, personajes clave y tono narrativo.
-Escribe en tercera persona, sin spoilers del final. No empieces con "En este libro" ni "Este libro"."""
-                synopsis = await _call_ai(system, user, max_tokens=800, api_keys=api_keys)
-                if synopsis and len(synopsis) > 150:
+Escribe en tercera persona, sin spoilers del final. No empieces con "En este libro" ni "Este libro".
+Si no conoces este libro, responde solo: DESCONOCIDO."""
+                synopsis, _model = await _call_ai(system, user, max_tokens=800, api_keys=api_keys)
+                if synopsis and len(synopsis) > 150 and "DESCONOCIDO" not in synopsis[:40]:
                     metadata["synopsis"] = synopsis.strip()
                     print(f"AI synopsis generated: {len(synopsis)} chars")
             except Exception as e:
                 print(f"AI synopsis error: {e}")
+
+        # Ficha básica guardada ya: título, carátula y sinopsis no esperan a la biografía ni a la bibliografía
+        if on_stage:
+            await on_stage(metadata, "Ficha del libro guardada")
 
         author_name = metadata.get("author") or author
         if author_name:
@@ -117,6 +220,8 @@ Escribe en tercera persona, sin spoilers del final. No empieces con "En este lib
                     bio_data = await search_wikipedia_author(client, author_name, api_keys=api_keys)
                     if bio_data:
                         metadata.update(bio_data)
+                        if on_stage:
+                            await on_stage(bio_data, "Biografía del autor guardada")
                 except Exception as e:
                     print(f"Wikipedia error: {e}")
 
@@ -354,7 +459,7 @@ async def get_author_bio_rich(author_name: str, api_keys: dict = None) -> str:
         )
 
     try:
-        bio = await _call_ai(system, user, max_tokens=3000, api_keys=api_keys)
+        bio, _model = await _call_ai(system, user, max_tokens=3000, api_keys=api_keys)
         if bio and len(bio) > 100:
             print(f"Bio generada para '{author_name}': {len(bio)} chars")
             return bio.strip()
@@ -599,7 +704,7 @@ async def get_author_bibliography(author_name: str, api_keys: dict = None) -> li
     async def _spanish_title_for(title: str, author: str):
         from app.services.ai_analyzer import _call_ai
         # Prompt más agresivo para normalizar a la versión canónica en español
-        result = await _call_ai(
+        result, _model = await _call_ai(
             "Eres un experto en literatura y edición española. "
             "Responde ÚNICAMENTE con el título oficial en castellano (edición España), sin explicaciones ni puntuación adicional.",
             f"¿Cuál es el título canónico en castellano del libro '{title}' de {author}? "
@@ -619,7 +724,7 @@ async def get_author_bibliography(author_name: str, api_keys: dict = None) -> li
         if entry.get("synopsis") and len(entry["synopsis"]) > 80:
             return entry
         from app.services.ai_analyzer import _call_ai
-        res = await _call_ai(
+        res, _model = await _call_ai(
             "Eres un bibliotecario experto. Escribe en español.",
             f"Escribe una sinopsis muy breve (2 frases, max 50 palabras) del libro '{entry['title']}' de {author}.",
             max_tokens=150,
@@ -701,13 +806,19 @@ async def get_author_bibliography(author_name: str, api_keys: dict = None) -> li
     # Solo normalizamos el título si es estrictamente necesario y no tiene sinopsis.
     
     semaphore = _asyncio.Semaphore(3) # Reducir concurrencia para evitar 429
+    ia_disponible = True  # al primer fallo de IA (p. ej. cuota) se deja de intentar en el resto
+
     async def _process_entry(entry):
+        nonlocal ia_disponible
         async with semaphore:
             # Solo intentamos normalizar si no parece español y es un título corto
             # para no gastar tokens en libros que ya están bien.
-            if entry.get("lang") != "es" and len(entry["title"]) < 100:
-                # Solo normalizar si no tenemos un título en español ya
-                entry["title"] = await _spanish_title_for(entry["title"], author_name)
+            if ia_disponible and entry.get("lang") != "es" and len(entry["title"]) < 100:
+                try:
+                    entry["title"] = await _spanish_title_for(entry["title"], author_name)
+                except Exception as e:
+                    ia_disponible = False
+                    print(f"Bibliografía: sin IA para normalizar títulos ({e})")
             
             # NO llamar a _ensure_synopsis para cada libro de la bibliografía.
             # Es demasiado costoso. Dejamos la sinopsis vacía si no vino de GB/OL.

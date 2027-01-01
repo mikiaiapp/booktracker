@@ -64,6 +64,9 @@ services:
     image: redis:alpine
     container_name: booktracker-redis-local
     restart: unless-stopped
+    command: redis-server --appendonly yes --appendfsync everysec
+    volumes:
+      - ./data/redis:/data
     networks:
       - booktracker-local-net
 

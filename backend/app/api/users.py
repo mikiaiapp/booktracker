@@ -6,7 +6,7 @@ import secrets
 from app.core.security import get_current_user
 from app.core.database import get_global_db
 from app.models.user import User
-from app.services.ai_analyzer import test_api_key, _get_dynamic_hierarchy
+from app.services.ai_analyzer import test_api_key, _get_dynamic_hierarchy, list_available_models
 
 router = APIRouter()
 
@@ -120,6 +120,22 @@ async def update_settings(
     await db.commit()
     return {"status": "success"}
 
+@router.get("/ai-models")
+async def get_ai_models(current_user: User = Depends(get_current_user)):
+    """Modelos reales de los proveedores cuya clave ha guardado el usuario (para elegir el predeterminado)."""
+    keys = {
+        "gemini": current_user.gemini_api_key,
+        "openai": current_user.openai_api_key,
+        "groq": getattr(current_user, "groq_api_key", None),
+    }
+    if not any(keys.values()):
+        return {"models": []}
+    try:
+        return {"models": await list_available_models(keys)}
+    except Exception as e:
+        print(f"[API] No se pudo listar los modelos: {e}")
+        return {"models": []}
+
 @router.post("/test-api")
 async def test_api_endpoint(
     data: TestAPIRequest,
@@ -152,7 +168,7 @@ async def test_api_endpoint(
             model = hierarchy[0][1]
         else:
             # Fallback seguro por si falla el descubrimiento
-            if data.provider == "gemini": model = "gemini-1.5-flash"
+            if data.provider == "gemini": model = "gemini-2.5-flash"
             elif data.provider == "groq": model = "llama-3.3-70b-versatile"
             elif data.provider == "openai": model = "gpt-4o-mini"
     

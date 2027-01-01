@@ -42,6 +42,7 @@ def enqueue(uid: str, book_id: str, title: str = "", phases: list = None, force:
 
     r = _r()
     qk = _qk(uid)
+    clear_tries(uid, book_id)
 
     # ¿Ya activo?
     if r.get(_ak(uid)) == book_id and not force:
@@ -174,17 +175,64 @@ def on_done(uid: str, book_id: str):
     _pump(uid)
 
 
-def update_progress(uid: str, book_id: str, phase: str, pct: int, msg: str, model: str = ""):
-    """Actualiza el progreso visible del libro activo."""
+def update_progress(uid: str, book_id: str, phase, pct, msg: str = "", model: str = ""):
+    """Actualiza el progreso visible del libro activo. phase/pct/msg vacíos conservan lo anterior."""
     r = _r()
     # Asegurar que el libro se registra como activo (útil para disparos manuales)
-    r.set(_ak(uid), book_id, ex=7200)
+    r.set(_ak(uid), book_id, ex=86400)
     key = _ik(uid, book_id)
-    # Conservar título y modelo si existen y no se proveen nuevos
-    title = r.hget(key, "title") or ""
+    cur = r.hgetall(key) or {}
+    if phase is None:
+        phase = cur.get("phase", "")
+    if pct is None:
+        pct = int(float(cur.get("pct", 0) or 0))
+    if not msg:
+        msg = cur.get("msg", "")
     if not model:
-        model = r.hget(key, "model") or ""
-    _set_info(uid, book_id, phase, pct, msg, title, model=model)
+        model = cur.get("model", "")
+    _set_info(uid, book_id, phase, pct, msg, cur.get("title", ""), model=model)
+
+
+# ── Contadores de intentos (evitan bucles infinitos) ──────────────────────────
+
+def bump(uid: str, book_id: str, name: str) -> int:
+    """Suma 1 al contador `name` del libro y devuelve el valor nuevo (caduca a las 24 h)."""
+    r = _r()
+    key = f"btq:{uid}:tries:{book_id}"
+    n = r.hincrby(key, name, 1)
+    r.expire(key, 86400)
+    return int(n)
+
+
+def clear_tries(uid: str, book_id: str):
+    _r().delete(f"btq:{uid}:tries:{book_id}")
+
+
+# ── Recuperación tras un reinicio del worker ──────────────────────────────────
+
+def recover_all() -> int:
+    """
+    Al arrancar el worker, todo lo que figuraba como 'en proceso' quedó huérfano:
+    lo retoma desde donde estaba (las fases se saltan lo ya hecho) y arranca las colas paradas.
+    """
+    from app.workers.tasks import resume_book_task
+    r = _r()
+    n = 0
+    for k in r.keys("btq:*:active"):
+        uid = k.split(":")[1]
+        book_id = r.get(k)
+        if not book_id or r.get(_pk(uid)):
+            continue
+        r.delete(f"btq:{uid}:cancel_flag:{book_id}")
+        _set_info(uid, book_id, "resume", 0, "Retomando el análisis tras un reinicio…",
+                  r.hget(_ik(uid, book_id), "title") or "", model="")
+        resume_book_task.delay(uid, book_id)
+        n += 1
+    for k in r.keys("btq:*:queue"):
+        uid = k.split(":")[1]
+        if not r.get(_ak(uid)):
+            _pump(uid)
+    return n
 
 
 # ── Internos ──────────────────────────────────────────────────────────────────
@@ -212,7 +260,7 @@ def _pump(uid: str):
     force   = entry.get("force", False)
 
     # TTL de seguridad: si el worker muere, el slot se libera en 2 horas
-    r.set(_ak(uid), book_id, ex=7200)
+    r.set(_ak(uid), book_id, ex=86400)
     _set_info(uid, book_id, "starting", 5, "Iniciando…", title, model="")
 
     _launch(uid, book_id, phases, title=title, force=force)

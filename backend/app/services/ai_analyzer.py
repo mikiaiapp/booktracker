@@ -1,409 +1,563 @@
+"""
+Capa de IA de BookTracker.
+
+Los modelos salen de los AJUSTES del usuario: el modelo preferido va primero y,
+si falla o se agota su cuota, se prueban los demás modelos de los proveedores
+cuya clave haya configurado el usuario. El catálogo se pregunta a cada proveedor
+(no hay nombres de modelos fijos en el código salvo un último recurso si el
+proveedor no responde).
+"""
+import hashlib
 import json
 import re
-import os
-import httpx
+import time
 import asyncio
-from typing import Optional
-from app.core.config import settings
+from typing import List, Optional, Tuple
+
+import httpx
+
+
+# ── Errores ───────────────────────────────────────────────────────────────────
+
+class AIError(ValueError):
+    """Fallo de IA que no se arregla esperando (clave mala, respuesta inservible…)."""
+
+
+class AIQuotaError(AIError):
+    """Todos los modelos disponibles están sin cuota: reintentar pasado `wait_seconds`."""
+    def __init__(self, message: str, wait_seconds: int = 600):
+        super().__init__(message)
+        self.wait_seconds = int(wait_seconds)
+
+
+# ── Utilidades de texto ───────────────────────────────────────────────────────
+
+def _ck(v) -> str:
+    return str(v or "").strip().strip('"').strip("'")
 
 
 def _compress_text(text: str, limit: int = 15000) -> str:
-    if not text: return ""
+    if not text:
+        return ""
     clean = re.sub(r'\s+', ' ', text).strip()
     return clean[:limit]
 
+
+def _split_text(text: str, size: int) -> List[str]:
+    """Trocea por párrafos/frases sin pasar de `size` caracteres por trozo."""
+    text = (text or "").strip()
+    if len(text) <= size:
+        return [text] if text else []
+    pieces, cur = [], ""
+    for para in re.split(r'(?<=[\.\!\?\n])\s+', text):
+        while len(para) > size:
+            if cur:
+                pieces.append(cur)
+                cur = ""
+            pieces.append(para[:size])
+            para = para[size:]
+        if len(cur) + len(para) + 1 > size:
+            pieces.append(cur)
+            cur = para
+        else:
+            cur = f"{cur} {para}".strip()
+    if cur:
+        pieces.append(cur)
+    return pieces
+
+
 def _ui_log(user_id, book_id, model, msg=None):
-    """Helper para enviar feedback a la UI desde los servicios."""
-    if not (user_id and book_id): return
+    """Enseña en la UI qué modelo se está usando (sin pisar el mensaje de la fase)."""
+    if not (user_id and book_id):
+        return
     try:
         from app.workers.queue_manager import update_progress
-        # Intentamos no sobreescribir el mensaje principal si no se provee
-        update_progress(user_id, book_id, None, None, message=msg, model=model)
-    except: pass
+        update_progress(user_id, book_id, None, None, msg or "", model=model)
+    except Exception as e:
+        print(f"[IA] No se pudo actualizar el progreso: {e}")
 
-import time
-from typing import List, Dict, Tuple
 
-# --- Sistema de Descubrimiento Dinámico de IA ---
-_MODEL_CACHE = {
-    "hierarchy": [],
-    "last_update": 0,
-    "keys_hash": ""
+# ── Catálogo de modelos (según las claves del usuario) ────────────────────────
+
+GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai/"
+GROQ_BASE = "https://api.groq.com/openai/v1"
+
+# Último recurso si un proveedor no responde al listar modelos.
+_LAST_RESORT = {
+    "gemini": ("gemini-2.5-flash", 1_000_000),
+    "groq": ("llama-3.3-70b-versatile", 128_000),
+    "openai": ("gpt-4o-mini", 128_000),
 }
-_BLACKLISTED_PROVIDERS = {} # {provider: (expiry_timestamp, reason_msg)}
-_GLOBAL_EXHAUSTION_MSG = "" 
+_OPENAI_CTX = [("gpt-4.1", 1_000_000), ("gpt-5", 400_000), ("gpt-4o", 128_000)]
+_CHAR_CAP = {"gemini": 400_000, "openai": 300_000, "groq": 18_000}
+
+_CATALOG = {"models": [], "ts": 0.0, "hash": "", "ttl": 0}
+_DISCOVERY_ERRORS: dict = {}
+_BLACKLIST: dict = {}  # "hashclave:modelo" -> (expira, mensaje, tipo)
+
+
+def _keys_of(api_keys: Optional[dict]) -> dict:
+    api_keys = api_keys or {}
+    return {p: _ck(api_keys.get(p)) for p in ("gemini", "groq", "openai")}
+
+
+def _guess_provider(model: str) -> str:
+    m = model.lower()
+    if "/" in m:
+        return "groq"
+    if m.startswith("gemini") or m.startswith("models/gemini"):
+        return "gemini"
+    if m.startswith(("gpt", "o1", "o3", "o4", "chatgpt")):
+        return "openai"
+    return "groq"
+
+
+def _gemini_entry(raw: dict) -> Optional[dict]:
+    mid = str(raw.get("name", "")).replace("models/", "")
+    if "generateContent" not in (raw.get("supportedGenerationMethods") or []):
+        return None
+    m = re.match(r"gemini-(\d+(?:\.\d+)?)-(flash-lite|flash|pro)(.*)$", mid)
+    if not m:
+        return None
+    suffix = m.group(3)
+    if any(x in suffix for x in ("image", "tts", "live", "audio", "thinking", "robotics", "computer", "embedding")):
+        return None
+    score = float(m.group(1)) * 20 + {"flash": 8, "pro": 5, "flash-lite": 2}[m.group(2)]
+    if "preview" in suffix or "exp" in suffix:
+        score -= 6
+    if re.search(r"-\d{3}$|-\d{2}-\d{2}$", suffix):
+        score -= 3  # versiones fechadas: preferimos el alias estable
+    return {"provider": "gemini", "id": mid, "score": score, "ctx": raw.get("inputTokenLimit") or 1_000_000}
+
+
+def _groq_entry(raw: dict) -> Optional[dict]:
+    mid = str(raw.get("id", ""))
+    low = mid.lower()
+    if any(x in low for x in ("whisper", "guard", "tts", "playai", "orpheus", "allam", "safeguard", "compound")):
+        return None
+    if raw.get("active") is False:
+        return None
+    score = 30
+    if "llama-3.3-70b" in low: score = 100
+    elif "gpt-oss-120b" in low: score = 98
+    elif "llama-4" in low: score = 95
+    elif "qwen" in low: score = 90
+    elif "gpt-oss-20b" in low: score = 80
+    elif "llama-3.1-8b" in low: score = 60
+    return {"provider": "groq", "id": mid, "score": score, "ctx": raw.get("context_window") or 128_000}
+
+
+def _openai_entry(raw: dict) -> Optional[dict]:
+    mid = str(raw.get("id", ""))
+    low = mid.lower()
+    if not re.match(r"^(gpt-4o|gpt-4\.1|gpt-5)", low):
+        return None
+    if any(x in low for x in ("audio", "realtime", "transcribe", "tts", "image", "search", "chat-latest", "codex", "instruct")):
+        return None
+    if re.search(r"-\d{4}-\d{2}-\d{2}$", low):
+        return None  # snapshots fechados
+    score = 40
+    if "gpt-4.1-mini" in low: score = 90
+    elif "gpt-5-mini" in low: score = 88
+    elif "gpt-4o-mini" in low: score = 85
+    elif low in ("gpt-4.1", "gpt-4o", "gpt-5"): score = {"gpt-4.1": 80, "gpt-4o": 78, "gpt-5": 75}[low]
+    ctx = next((c for pref, c in _OPENAI_CTX if low.startswith(pref)), 128_000)
+    return {"provider": "openai", "id": mid, "score": score, "ctx": ctx}
+
+
+async def _discover_provider(prov: str, key: str) -> List[dict]:
+    async with httpx.AsyncClient(timeout=20) as client:
+        if prov == "gemini":
+            r = await client.get("https://generativelanguage.googleapis.com/v1beta/models",
+                                 params={"pageSize": 200}, headers={"x-goog-api-key": key})
+            parse, path = _gemini_entry, "models"
+        elif prov == "groq":
+            r = await client.get(f"{GROQ_BASE}/models", headers={"Authorization": f"Bearer {key}"})
+            parse, path = _groq_entry, "data"
+        else:
+            r = await client.get("https://api.openai.com/v1/models", headers={"Authorization": f"Bearer {key}"})
+            parse, path = _openai_entry, "data"
+    if r.status_code != 200:
+        raise AIError(f"{prov}: HTTP {r.status_code} {r.text[:200]}")
+    out = []
+    for raw in r.json().get(path, []):
+        e = parse(raw)
+        if e:
+            out.append(e)
+    return out
+
+
+async def _discover(keys: dict, force: bool = False) -> List[dict]:
+    """Catálogo de modelos de los proveedores con clave. Caché de 24 h (10 min si hubo errores)."""
+    global _CATALOG
+    h = hashlib.sha256("|".join(f"{p}:{keys[p]}" for p in sorted(keys)).encode()).hexdigest()[:16]
+    if (not force and _CATALOG["models"] and _CATALOG["hash"] == h
+            and time.time() - _CATALOG["ts"] < _CATALOG["ttl"]):
+        return _CATALOG["models"]
+
+    provs = [p for p in ("gemini", "groq", "openai") if keys.get(p)]
+    results = await asyncio.gather(*[_discover_provider(p, keys[p]) for p in provs], return_exceptions=True)
+    models, had_error = [], False
+    for prov, res in zip(provs, results):
+        if isinstance(res, Exception) or not res:
+            had_error = True
+            _DISCOVERY_ERRORS[prov] = str(res) if isinstance(res, Exception) else "sin modelos"
+            print(f"[IA] No se pudo listar {prov}: {_DISCOVERY_ERRORS[prov]}")
+            mid, ctx = _LAST_RESORT[prov]
+            models.append({"provider": prov, "id": mid, "score": 10, "ctx": ctx, "fallback": True})
+        else:
+            _DISCOVERY_ERRORS.pop(prov, None)
+            models.extend(res)
+    models.sort(key=lambda m: m["score"], reverse=True)
+    _CATALOG = {"models": models, "ts": time.time(), "hash": h, "ttl": 600 if had_error else 86400}
+    top = ", ".join(m["provider"] + "/" + m["id"] for m in models[:6])
+    print(f"[IA] Catálogo: {len(models)} modelos ({top}…)")
+    return models
+
 
 async def _get_dynamic_hierarchy(keys: dict, force: bool = False) -> List[Tuple[str, str]]:
-    """Obtiene y clasifica los modelos disponibles dinámicamente."""
-    global _MODEL_CACHE
-    
-    # Limpiar llaves
-    def ck(v): return str(v or "").strip().strip('"').strip("'")
-    g_key = ck(keys.get("gemini"))
-    gr_key = ck(keys.get("groq"))
-    o_key = ck(keys.get("openai"))
-    
-    # Generar un hash simple de las llaves para detectar cambios
-    keys_str = f"{g_key}-{gr_key}-{o_key}"
-    
-    # Si la caché tiene menos de 24h y las llaves no han cambiado (y no se fuerza refresh), la usamos
-    if not force and _MODEL_CACHE["hierarchy"] and (time.time() - _MODEL_CACHE["last_update"] < 86400) and (_MODEL_CACHE["keys_hash"] == keys_str):
-        return _MODEL_CACHE["hierarchy"]
+    """Compatibilidad con api/users.py: lista (proveedor, modelo) ordenada por preferencia."""
+    models = await _discover(_keys_of(keys), force)
+    return [(m["provider"], m["id"]) for m in models]
 
-    print("[IA] Descubriendo catálogo de modelos disponible...")
-    discovered = []
 
-    # 1. DESCUBRIR GEMINI
-    if g_key:
-        # Saltar si está blacklisted y no es force
-        is_blocked = False
-        if not force and "gemini" in _BLACKLISTED_PROVIDERS:
-            expiry = _BLACKLISTED_PROVIDERS["gemini"][0]
-            if time.time() < expiry:
-                print(f"[IA] Saltando descubrimiento de Gemini (Bloqueado: {_BLACKLISTED_PROVIDERS['gemini'][1]})")
-                is_blocked = True
-        
-        if not is_blocked:
-            try:
-                # Intento 1: OpenAI Compatible API
-                from openai import AsyncOpenAI
-                async with AsyncOpenAI(api_key=g_key, base_url="https://generativelanguage.googleapis.com/v1beta/openai/") as client:
-                    models_res = await client.models.list()
-                    for m in models_res.data:
-                        mid = m.id
-                        if any(x in mid.lower() for x in ["gemini", "learnlm"]):
-                            score = 10
-                            if "1.5-flash" in mid.lower(): score = 90
-                            elif "1.5-pro" in mid.lower(): score = 80
-                            elif "gemini-pro" in mid.lower(): score = 70
-                            if not any(d[1] == mid for d in discovered if d[0] == "gemini"):
-                                discovered.append(("gemini", mid, score))
-                
-                # Intento 2: Si no hay nada, probar SDK Nativo
-                if not any(d[0] == "gemini" for d in discovered):
-                    import google.generativeai as genai
-                    genai.configure(api_key=g_key)
-                    loop = asyncio.get_event_loop()
-                    native_models = await loop.run_in_executor(None, lambda: list(genai.list_models()))
-                    for m in native_models:
-                        mid = m.name
-                        if "generateContent" in m.supported_generation_methods:
-                            score = 10
-                            if "1.5-flash" in mid.lower(): score = 90
-                            elif "1.5-pro" in mid.lower(): score = 80
-                            discovered.append(("gemini", mid, score))
+async def list_available_models(keys: dict, force: bool = False) -> List[dict]:
+    """Para la pantalla de Ajustes: modelos reales de cada proveedor con clave."""
+    models = await _discover(_keys_of(keys), force)
+    return [{"provider": m["provider"], "id": m["id"], "ctx": m["ctx"]} for m in models]
 
-            except Exception as e:
-                err_msg = str(e).lower()
-                print(f"[IA] Error descubriendo Gemini: {e}")
-                if "429" in err_msg or "quota" in err_msg:
-                    # Registrar bloqueo si falló por cuota
-                    wait = 60
-                    _BLACKLISTED_PROVIDERS["gemini"] = (time.time() + wait, f"Saturado en descubrimiento hasta {time.strftime('%H:%M:%S', time.localtime(time.time()+wait))}")
-                
-                if not any(d[0] == "gemini" for d in discovered):
-                    discovered.append(("gemini", "gemini-1.5-flash", 90))
-                    discovered.append(("gemini", "gemini-1.5-flash-latest", 85))
 
-    # 2. DESCUBRIR GROQ
-    if gr_key:
-        try:
-            from openai import AsyncOpenAI
-            async with AsyncOpenAI(api_key=gr_key, base_url="https://api.groq.com/openai/v1") as client:
-                models_res = await client.models.list()
-                for m in models_res.data:
-                    mid = m.id.lower()
-                    score = 10
-                    if "llama-3.3-70b" in mid: score = 105
-                    elif "mixtral-8x7b" in mid: score = 85
-                    elif "llama-3.1-8b" in mid: score = 70
-                    
-                    print(f"[IA] Groq descubierto: {m.id} (Score: {score})")
-                    discovered.append(("groq", m.id, score))
-        except Exception as e:
-            print(f"[IA] Error descubriendo Groq: {e}")
-            if not any(d[0] == "groq" for d in discovered):
-                discovered.append(("groq", "llama-3.3-70b-versatile", 105))
-
-    # 3. DESCUBRIR OPENAI
-    if o_key:
-        try:
-            from openai import AsyncOpenAI
-            async with AsyncOpenAI(api_key=o_key) as client:
-                models_res = await client.models.list()
-                for m in models_res.data:
-                    mid = m.id.lower()
-                    if mid in ["gpt-4o", "gpt-4o-mini", "o1-preview", "o1-mini"]:
-                        score = 95 if mid == "gpt-4o" else 75
-                        if "o1" in mid: score = 110 # Modelos de razonamiento arriba
-                        print(f"[IA] OpenAI descubierto: {m.id}")
-                        discovered.append(("openai", m.id, score))
-        except Exception as e:
-            print(f"[IA] Error descubriendo OpenAI: {e}")
-            if not any(d[0] == "openai" for d in discovered):
-                discovered.append(("openai", "gpt-4o-mini", 75))
-
-    # ORDENAR POR PUNTUACIÓN (MAYOR A MENOR)
-    discovered.sort(key=lambda x: x[2], reverse=True)
-    
-    # Guardar en caché
-    final_list = [(d[0], d[1]) for d in discovered]
-    _MODEL_CACHE = {
-        "hierarchy": final_list,
-        "last_update": time.time(),
-        "keys_hash": keys_str
-    }
-    
-    print(f"[IA] Catálogo actualizado: {len(final_list)} modelos encontrados.")
-    return final_list
-
-async def _call_ai(system: str, user: str, max_tokens: int = 2000, is_fast_task: bool = False, api_keys: dict = None, skip_fallback: bool = False, user_id: str = None, book_id: str = None) -> tuple[str, str]:
-    # 1. Limpieza de llaves
-    def ck(v): return str(v or "").strip().strip('"').strip("'")
-    current_keys = {
-        "gemini": ck(api_keys.get("gemini") if api_keys else ""),
-        "groq": ck(api_keys.get("groq") if api_keys else ""),
-        "openai": ck(api_keys.get("openai") if api_keys else "")
-    }
-
-    # 2. Obtener Jerarquía Dinámica
-    dynamic_hierarchy = await _get_dynamic_hierarchy(current_keys)
-    
-    # Ajustar jerarquía si es una tarea rápida (priorizar Groq/Flash sobre Pro/GPT4/O1)
-    if is_fast_task:
-        def fast_score(m):
-            prov, mid = m
-            mid_l = mid.lower()
-            if prov == "groq": return 100 # Groq siempre es lo más rápido
-            if "flash" in mid_l: return 90
-            if "mini" in mid_l: return 80
-            return 10
-        dynamic_hierarchy.sort(key=fast_score, reverse=True)
-
-    pref_model = ck(api_keys.get("preferred_model")).lower() if api_keys else ""
-    
-    def normalize_m(name):
-        return name.replace("models/", "").lower().strip()
-
-    active_queue = []
-    
-    # - El preferido siempre va primero
-    if pref_model:
-        found_in_hierarchy = False
-        for prov, m_id in dynamic_hierarchy:
-            if normalize_m(m_id) == normalize_m(pref_model):
-                active_queue.append((prov, m_id))
-                found_in_hierarchy = True
-                break
-        
-        # Si estamos en modo TEST (skip_fallback), forzamos el modelo preferido
-        # aunque no se haya "descubierto", para poder ver el error real del proveedor
-        # (ej: "API Key invalid" en lugar de "No hay modelos")
-        if not found_in_hierarchy and skip_fallback:
-            prov_guess = "openai"
-            if "gemini" in pref_model: prov_guess = "gemini"
-            elif "llama" in pref_model or "mixtral" in pref_model: prov_guess = "groq"
-            
-            # Asegurar prefijo para Gemini
-            m_to_test = pref_model
-            if prov_guess == "gemini" and not m_to_test.startswith("models/"):
-                m_to_test = f"models/{m_to_test}"
-                
-            active_queue.append((prov_guess, m_to_test))
-
-    # - Añadir el resto de la jerarquía técnica si no es un test específico
+async def _get_queue(api_keys: Optional[dict], skip_fallback: bool = False) -> List[dict]:
+    """Modelo de Ajustes primero; luego el resto de los modelos de sus proveedores."""
+    keys = _keys_of(api_keys)
+    catalog = await _discover(keys)
+    pref = _ck((api_keys or {}).get("preferred_model")).lower().replace("models/", "")
+    queue: List[dict] = []
+    if pref:
+        hit = next((m for m in catalog if m["id"].lower() == pref), None)
+        if hit:
+            queue.append(hit)
+        else:
+            prov = _guess_provider(pref)
+            if keys.get(prov):
+                if skip_fallback:
+                    queue.append({"provider": prov, "id": pref, "score": 0, "ctx": None})
+                else:
+                    best = next((m for m in catalog if m["provider"] == prov), None)
+                    if best:
+                        print(f"[IA] El modelo '{pref}' de Ajustes no está disponible en {prov}; se usa {best['id']}.")
+                        queue.append(best)
     if not skip_fallback:
-        for prov, m_id in dynamic_hierarchy:
-            is_already_queued = any(normalize_m(m[1]) == normalize_m(m_id) for m in active_queue)
-            if not is_already_queued:
-                active_queue.append((prov, m_id))
+        per_prov: dict = {}
+        for m in catalog:
+            if m in queue:
+                continue
+            if per_prov.get(m["provider"], 0) >= 3:
+                continue
+            per_prov[m["provider"]] = per_prov.get(m["provider"], 0) + 1
+            queue.append(m)
+    return queue
 
-    if not active_queue:
-        raise ValueError("No hay modelos disponibles con las API Keys proporcionadas.")
 
-    print(f"[IA] Cola dinámica activa: {' -> '.join([m[1] for m in active_queue])}")
-    _ui_log(user_id, book_id, "Iniciando...", f"Cola: {len(active_queue)} modelos")
+def _bk(keys: dict, m: dict) -> str:
+    tok = keys.get(m["provider"], "")
+    return f"{hashlib.sha256(tok.encode()).hexdigest()[:8]}:{m['id']}"
 
-    # 3. Ejecución Secuencial
+
+def _model_chars(m: dict) -> int:
+    ctx = m.get("ctx") or 128_000
+    return int(min(ctx * 3 * 0.6, _CHAR_CAP.get(m["provider"], 18_000)))
+
+
+async def _budget(api_keys: Optional[dict]) -> int:
+    """Caracteres de entrada que admite con holgura el primer modelo utilizable."""
+    try:
+        keys = _keys_of(api_keys)
+        now = time.time()
+        for m in await _get_queue(api_keys):
+            ent = _BLACKLIST.get(_bk(keys, m))
+            if not ent or ent[0] <= now:
+                return _model_chars(m)
+    except Exception as e:
+        print(f"[IA] No se pudo calcular el presupuesto de contexto: {e}")
+    return 18_000
+
+
+# ── Llamada a un modelo ───────────────────────────────────────────────────────
+
+async def _complete(m: dict, token: str, system: str, user: str, max_tokens: int) -> str:
+    from openai import AsyncOpenAI
+    prov, mid = m["provider"], m["id"]
+    base = {"gemini": GEMINI_BASE, "groq": GROQ_BASE}.get(prov)
+    kwargs = {}
+    if prov == "openai" and re.match(r"(gpt-5|o\d)", mid.lower()):
+        kwargs["max_completion_tokens"] = max_tokens * 3  # los de razonamiento gastan tokens pensando
+    elif prov == "gemini":
+        v = re.match(r"gemini-(\d+(?:\.\d+)?)", mid)
+        kwargs["max_tokens"] = max_tokens * 2 if (v and float(v.group(1)) >= 2.5) else max_tokens
+    else:
+        kwargs["max_tokens"] = max_tokens
+    async with AsyncOpenAI(api_key=token, base_url=base, timeout=180, max_retries=0) as client:
+        resp = await client.chat.completions.create(
+            model=mid,
+            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+            **kwargs,
+        )
+    text = resp.choices[0].message.content if resp.choices else None
+    if not text or not text.strip():
+        raise ValueError("Respuesta vacía del API")
+    return text
+
+
+def _quota_wait(err: str, prov: str) -> Tuple[int, bool]:
+    """(segundos de espera, límite diario) a partir del mensaje de error."""
+    wait = 0
+    m = re.search(r"(?:try again|retry) in (?:(\d+)m)?\s*([\d\.]+)s", err)
+    if m:
+        wait = int(m.group(1) or 0) * 60 + int(float(m.group(2)))
+    else:
+        m = re.search(r"retrydelay\W+(\d+)s", err)
+        if m:
+            wait = int(m.group(1))
+    daily = any(x in err for x in ("per day", "daily", "tpd", "rpd"))
+    if daily:
+        wait = max(wait, 3600)
+    return max(wait, 30 if prov == "groq" else 60) + 2, daily
+
+
+async def _call_ai(system: str, user: str, max_tokens: int = 2000, is_fast_task: bool = False,
+                   api_keys: dict = None, skip_fallback: bool = False,
+                   user_id: str = None, book_id: str = None) -> Tuple[str, str]:
+    """Devuelve (texto, modelo). Lanza AIQuotaError si todo está sin cuota, AIError si no."""
+    keys = _keys_of(api_keys)
+    queue = await _get_queue(api_keys, skip_fallback)
+    if not queue:
+        raise AIError("No hay modelos de IA: configura una clave en Ajustes → IA.")
+
+    waits: List[float] = []
     last_err = ""
-    for prov, m in active_queue:
-        _ui_log(user_id, book_id, m, f"Consultando {m}...")
-        # Saltar si el proveedor está temporalmente bloqueado por cuota (10 min)
-        if prov in _BLACKLISTED_PROVIDERS and not skip_fallback:
-            try:
-                entry = _BLACKLISTED_PROVIDERS[prov]
-                # Soportar tanto float (legacy) como tuple (nuevo)
-                expiry_timestamp = entry[0] if isinstance(entry, (tuple, list)) else entry
-                if time.time() < expiry_timestamp:
-                    print(f"[IA] Saltando {prov} (bloqueado por cuota: {entry[1]})")
-                    continue
-                else:
-                    del _BLACKLISTED_PROVIDERS[prov]
-            except:
-                del _BLACKLISTED_PROVIDERS[prov]
-
-        token = current_keys.get(prov)
-        if not token: continue
-        
-        try:
-            print(f"[IA] Utilizando {m}...")
-            if prov == "gemini":
-                # Usamos la interfaz compatible con OpenAI de Gemini
-                from openai import AsyncOpenAI
-                
-                # 1. Obtener modelos descubiertos para este proveedor
-                hierarchy = await _get_dynamic_hierarchy(current_keys)
-                discovered_models = [h[1] for h in hierarchy if h[0] == "gemini"]
-                
-                # 2. Construir lista de candidatos (el solicitado + variantes + todos los descubiertos)
-                candidates = []
-                # Añadir solicitado y sus variantes
-                clean_m = m.replace("models/", "")
-                candidates.extend([clean_m, m])
-                if "-latest" not in clean_m: candidates.append(f"{clean_m}-latest")
-                
-                # Añadir todos los descubiertos que no estén ya en la lista (limitado a 3)
-                for dm in discovered_models[:3]:
-                    if dm not in candidates: candidates.append(dm)
-                
-                last_g_err = None
-                for g_m in candidates:
-                    try:
-                        print(f"[IA] Probando Gemini: {g_m}...")
-                        async with AsyncOpenAI(api_key=token, base_url="https://generativelanguage.googleapis.com/v1beta/openai/") as client:
-                            resp = await client.chat.completions.create(
-                                model=g_m,
-                                messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-                                max_tokens=max_tokens
-                            )
-                            if resp.choices[0].message.content:
-                                return resp.choices[0].message.content, g_m
-                    except Exception as ge:
-                        last_g_err = ge
-                        ge_msg = str(ge).lower()
-                        print(f"[IA] Gemini falló en {g_m}: {ge_msg}")
-                        if "429" in ge_msg or "quota" in ge_msg:
-                            # Si es un error de cuota, no seguimos probando otros modelos del mismo proveedor
-                            raise ge
-                        elif "404" in ge_msg or "not found" in ge_msg:
-                            continue # Probar el siguiente candidato
-                        else:
-                            break # Error fatal (ej: API Key mala), no seguir probando
-                
-                raise last_g_err or ValueError(f"Gemini falló tras probar {len(candidates)} modelos.")
-            
-            elif prov == "groq" or prov == "openai":
-                from openai import AsyncOpenAI
-                base = "https://api.groq.com/openai/v1" if prov == "groq" else None
-                client = AsyncOpenAI(api_key=token, base_url=base)
-                resp = await client.chat.completions.create(
-                    model=m, 
-                    max_tokens=max_tokens, 
-                    messages=[{"role": "system", "content": system}, {"role": "user", "content": user}]
-                )
-                if not resp.choices[0].message.content: raise ValueError("Respuesta vacía del API")
-                return resp.choices[0].message.content, m
-        except Exception as e:
-            last_err_raw = str(e).lower()
-            last_err = last_err_raw
-            print(f"[IA] Fallo en {m}: {last_err}")
-            
-            if "429" in last_err or "quota" in last_err or "limit" in last_err:
-                _ui_log(user_id, book_id, "Límite API", "Agotado temporalmente, rotando...")
-                # Extraer tiempo de espera si está en el mensaje (solo Groq/Gemini suelen darlo)
-                import re
-                wait_seconds = 60
-                match = re.search(r"in ([\d\.]+)s|in (\d+)m|in (\d+) seconds", last_err)
-                if match:
-                    if match.group(1): wait_seconds = int(float(match.group(1)))
-                    elif match.group(2): wait_seconds = int(match.group(2)) * 60
-                    elif match.group(3): wait_seconds = int(match.group(3))
-
-                # Límite DIARIO real (Gemini "daily", Groq "tpd" o "tokens per day")
-                is_daily = any(x in last_err for x in ["daily", "tpd", "tokens per day"])
-                
-                if is_daily:
-                    # Si es diario, bloqueamos 1h (ventana de seguridad hasta reset)
-                    reset_time = time.time() + max(wait_seconds, 3600) 
-                    timestr = time.strftime('%H:%M', time.localtime(reset_time))
-                    msg = f"Agotada cuota diaria. Reset estimado: {timestr}"
-                    _BLACKLISTED_PROVIDERS[prov] = (reset_time, msg)
-                    print(f"[IA] Provider {prov} AGOTADO DIARIAMENTE: {msg}")
-                else:
-                    # Límite MOMENTÁNEO (TPM/RPM) - Bloqueamos solo el tiempo solicitado + pequeño margen
-                    wait_time = max(wait_seconds, 30 if prov == "groq" else 60)
-                    reset_time = time.time() + wait_time
-                    timestr = time.strftime('%H:%M:%S', time.localtime(reset_time))
-                    _BLACKLISTED_PROVIDERS[prov] = (reset_time, f"Saturado momentáneamente hasta {timestr}")
-                    print(f"[IA] Provider {prov} saturado. Reintentar en {wait_time}s")
-                
-                await asyncio.sleep(1)
-            else:
-                await asyncio.sleep(3)
+    for m in queue:
+        bk = _bk(keys, m)
+        ent = _BLACKLIST.get(bk)
+        if ent and ent[0] > time.time() and not skip_fallback:
+            if ent[2] == "quota":
+                waits.append(ent[0] - time.time())
             continue
-
-    # Si llegamos aquí, avisamos de la situación global
-    all_msgs = []
-    for p, m in _BLACKLISTED_PROVIDERS.items():
+        _ui_log(user_id, book_id, m["id"])
         try:
-            exp = m[0] if isinstance(m, (tuple, list)) else m
-            if time.time() < exp:
-                msg = m[1] if isinstance(m, (tuple, list)) else "Saturado"
-                all_msgs.append(f"{p}: {msg}")
-        except: pass
-    
-    err_final = " | ".join(all_msgs) if all_msgs else last_err
-    raise ValueError(f"Sin IA disponible: {err_final}")
-
-async def _call_ai_with_retry(system, user, max_tokens=2000, max_retries=3, is_fast_task=False, api_keys=None, user_id=None, book_id=None):
-    for i in range(max_retries):
-        try: return await _call_ai(system, user, max_tokens, is_fast_task, api_keys, user_id=user_id, book_id=book_id)
+            print(f"[IA] Utilizando {m['provider']}/{m['id']}")
+            text = await _complete(m, keys[m["provider"]], system, user, max_tokens)
+            return text, m["id"]
         except Exception as e:
-            if i == max_retries-1: raise
-            _ui_log(user_id, book_id, "Reintentando", f"Fallo {i+1}/{max_retries}. Pausa...")
-            await asyncio.sleep(2*(i+1))
+            err = str(e).lower()
+            status = getattr(e, "status_code", None)
+            last_err = f"{m['id']}: {str(e)[:200]}"
+            print(f"[IA] Fallo en {m['id']}: {err[:300]}")
+            if status == 429 or any(x in err for x in ("quota", "rate limit", "resource_exhausted", "resource exhausted")):
+                secs, daily = _quota_wait(err, m["provider"])
+                _BLACKLIST[bk] = (time.time() + secs, "cuota", "quota")
+                waits.append(secs)
+                _ui_log(user_id, book_id, "Límite API")
+            elif status == 413 or any(x in err for x in ("too large", "context length", "maximum context", "reduce the length")):
+                continue  # este modelo no admite el tamaño: probar otro, sin bloquearlo
+            elif status == 404 or any(x in err for x in ("not found", "decommissioned", "deprecated")):
+                _BLACKLIST[bk] = (time.time() + 3600, "no disponible", "dead")
+            elif status in (401, 403) or "api key" in err:
+                _BLACKLIST[bk] = (time.time() + 600, "clave rechazada", "dead")
+            else:
+                await asyncio.sleep(2)
+
+    if waits:
+        wait = int(min(waits)) + 5
+        hora = time.strftime('%H:%M', time.localtime(time.time() + wait))
+        raise AIQuotaError(f"Sin IA disponible: cuota agotada en todos los modelos. Reintento a las {hora}", wait)
+    raise AIError(f"La IA no pudo responder ({last_err or 'sin detalle'})")
+
+
+async def _call_ai_with_retry(system, user, max_tokens=2000, max_retries=3, is_fast_task=False,
+                              api_keys=None, user_id=None, book_id=None):
+    for i in range(max_retries):
+        try:
+            return await _call_ai(system, user, max_tokens, is_fast_task, api_keys, user_id=user_id, book_id=book_id)
+        except AIQuotaError:
+            raise  # esperar al reinicio de cuota lo decide la tarea, no un bucle corto
+        except Exception:
+            if i == max_retries - 1:
+                raise
+            await asyncio.sleep(2 * (i + 1))
+
 
 def _parse_json(text: str):
-    if not text: return None
+    if not text:
+        return None
     clean = re.sub(r"```(?:json)?\s*|```\s*", "", text).strip()
-    try: return json.loads(clean)
-    except:
+    try:
+        return json.loads(clean)
+    except Exception:
         match = re.search(r'\[[\s\S]*\]|\{[\s\S]*\}', clean)
         if match:
-            try: return json.loads(match.group())
-            except: pass
+            try:
+                return json.loads(match.group())
+            except Exception:
+                pass
     return None
 
-# --- FUNCIONES DE ALTO NIVEL ---
 
-async def summarize_chapter(title, text, book, author, api_keys=None, user_id=None, book_id=None) -> tuple[dict, str]:
-    system = """Actúa como un experto crítico literario. Analiza con gran detalle y profundidad el capítulo.
+# ── Ajuste del tamaño del texto al contexto ──────────────────────────────────
+
+async def _fit(text: str, limit: int, api_keys=None, user_id=None, book_id=None) -> str:
+    """Si el texto no cabe, lo condensa por trozos (sin perder nombres ni hechos)."""
+    text = (text or "").strip()
+    rounds = 0
+    while len(text) > limit and rounds < 3:
+        rounds += 1
+        pieces = _split_text(text, int(limit * 0.8))
+        per = max(1500, int(limit * 0.9 / len(pieces)))
+        out = []
+        for p in pieces:
+            if len(p) <= per:
+                out.append(p)
+                continue
+            res, _m = await _call_ai_with_retry(
+                "Condensas textos literarios sin perder información clave. Responde solo con el texto condensado, en español.",
+                f"Condensa el texto en unas {per // 6} palabras máximo, conservando nombres propios, hechos, "
+                f"orden cronológico, relaciones y giros:\n\n{p}",
+                max_tokens=per // 3 + 200, api_keys=api_keys, user_id=user_id, book_id=book_id)
+            out.append(res.strip())
+        text = "\n\n".join(out)
+    return text[:limit]
+
+
+def _norm_summary(obj) -> Optional[dict]:
+    """Resumen válido = dict con 'summary' de más de 50 caracteres."""
+    if isinstance(obj, list) and obj and isinstance(obj[0], dict):
+        obj = obj[0]
+    if not isinstance(obj, dict):
+        return None
+    summ = obj.get("summary")
+    if isinstance(summ, (list, tuple)):
+        summ = "\n".join(str(s) for s in summ)
+    if not isinstance(summ, str) or len(summ.strip()) <= 50:
+        return None
+    events = obj.get("key_events") or []
+    if not isinstance(events, list):
+        events = [str(events)]
+    return {"summary": summ.strip(), "key_events": [str(e) for e in events if e]}
+
+
+# ── Funciones de alto nivel ──────────────────────────────────────────────────
+
+_SUMMARY_SYSTEM = """Actúa como un experto crítico literario. Analiza con gran detalle y profundidad el capítulo.
 No te limites a un resumen superficial. Tu respuesta debe incluir:
 1. Análisis detallado de la trama y eventos clave.
 2. Evolución y psicología de los personajes presentes.
 3. Temas, simbolismos y subtexto literario del capítulo.
 4. Tono y atmósfera narrativa.
 
-Responde ESTRICTAMENTE con un JSON con las claves 'summary' (un texto largo y analítico) y 'key_events' (una lista de puntos críticos)."""
-    user = f"Capítulo: '{title}' del libro '{book}' de {author}.\n\nTexto para analizar:\n{_compress_text(text, 30000)}"
-    try:
-        raw, m = await _call_ai_with_retry(system, user, 3000, is_fast_task=True, api_keys=api_keys, user_id=user_id, book_id=book_id)
-        return _parse_json(raw), m
-    except Exception as e:
-        print(f"[AI] Error en resumen capitulo: {e}")
-        raise e
+Responde ESTRICTAMENTE con un JSON con las claves 'summary' (un texto largo y analítico) y 'key_events' (una lista de puntos críticos). Escribe en español."""
 
-async def get_character_list(all_summaries, api_keys=None, user_id=None, book_id=None) -> list:
-    if not all_summaries: return [], "Error"
-    system = """Experto literario. Identifica TODOS los personajes relevantes. Responde SOLO array JSON: [{"name": "...", "is_main": true}]"""
-    context = _compress_text(all_summaries, 12000)
-    raw, m = await _call_ai_with_retry(system, f"Lista los personajes de este libro:\n{context}", 1000, is_fast_task=True, api_keys=api_keys, user_id=user_id, book_id=book_id)
+
+async def _summarize_piece(label, text, book, author, api_keys, user_id, book_id):
+    user = f"Capítulo: '{label}' del libro '{book}' de {author}.\n\nTexto para analizar:\n{text}"
+    for _ in range(2):
+        raw, m = await _call_ai_with_retry(_SUMMARY_SYSTEM, user, 3000, api_keys=api_keys, user_id=user_id, book_id=book_id)
+        res = _norm_summary(_parse_json(raw))
+        if res:
+            return res, m
+        # Prosa sin JSON: sirve como resumen si es sustancioso y no es un JSON truncado
+        if raw and len(raw.strip()) > 300 and not raw.strip().startswith(("{", "[", "```")):
+            return {"summary": raw.strip(), "key_events": []}, m
+    raise AIError(f"La IA no devolvió un resumen válido de «{label}»")
+
+
+async def summarize_chapter(title, text, book, author, api_keys=None, user_id=None, book_id=None) -> Tuple[dict, str]:
+    """Resume un capítulo. Si no cabe en el contexto del modelo, lo resume por trozos y los funde."""
+    chunk = int(max(8000, min(await _budget(api_keys) * 0.7, 60000)))
+    body = _compress_text(text, 600_000)
+    pieces = _split_text(body, chunk)
+    if len(pieces) <= 1:
+        return await _summarize_piece(title, body, book, author, api_keys, user_id, book_id)
+
+    partials, model = [], ""
+    for i, p in enumerate(pieces, 1):
+        res, model = await _summarize_piece(f"{title} (parte {i}/{len(pieces)})", p, book, author, api_keys, user_id, book_id)
+        partials.append(res)
+    merged = "\n\n".join(f"[Parte {i}]\n{r['summary']}\nEventos: " + "; ".join(r["key_events"]) for i, r in enumerate(partials, 1))
+    user = (f"Capítulo '{title}' de '{book}' de {author}, analizado por partes. Fúndelas en UN solo análisis "
+            f"coherente del capítulo completo:\n\n{merged}")
+    raw, m = await _call_ai_with_retry(_SUMMARY_SYSTEM, user, 3500, api_keys=api_keys, user_id=user_id, book_id=book_id)
+    res = _norm_summary(_parse_json(raw))
+    if not res:
+        res = {"summary": "\n\n".join(r["summary"] for r in partials),
+               "key_events": [e for r in partials for e in r["key_events"]]}
+    return res, m
+
+
+async def batch_limits(api_keys=None) -> Tuple[int, int]:
+    """(caracteres por llamada, capítulos por llamada) según el modelo que toca."""
+    budget = await _budget(api_keys)
+    return int(min(budget * 0.5, 60000)), (8 if budget > 60000 else 3)
+
+
+async def summarize_chapters_batch(items: list, book, author, api_keys=None, user_id=None, book_id=None):
+    """
+    Resume varios capítulos cortos en UNA llamada. `items` = [(título, texto), …].
+    Devuelve ({posición: resumen}, modelo). Las posiciones ausentes deben reintentarse una a una.
+    """
+    parts = [f"### CAPÍTULO {i}: {t}\n{_compress_text(x, 12000)}" for i, (t, x) in enumerate(items, 1)]
+    system = (_SUMMARY_SYSTEM.split("Responde ESTRICTAMENTE")[0] +
+              "\nRecibirás varios capítulos numerados. Responde ESTRICTAMENTE con un ARRAY JSON con un objeto por capítulo: "
+              '[{"n": 1, "summary": "...", "key_events": ["..."]}, …]. Escribe en español.')
+    user = f"Libro '{book}' de {author}.\n\n" + "\n\n".join(parts)
+    raw, m = await _call_ai_with_retry(system, user, min(1500 * len(items), 9000),
+                                       api_keys=api_keys, user_id=user_id, book_id=book_id)
     data = _parse_json(raw)
-    char_list = ([c for c in data if isinstance(c, dict) and c.get("name")] if isinstance(data, list) else [])
-    print(f"[AI] Detectados {len(char_list)} personajes usando {m}")
-    return char_list, m
+    out = {}
+    if isinstance(data, list):
+        for pos, obj in enumerate(data, 1):
+            if not isinstance(obj, dict):
+                continue
+            try:
+                n = int(obj.get("n", pos))
+            except (TypeError, ValueError):
+                n = pos
+            res = _norm_summary(obj)
+            if res and 1 <= n <= len(items):
+                out[n] = res
+    return out, m
 
-async def analyze_single_character(name, is_main, all_summaries, book, api_keys=None, user_id=None, book_id=None) -> dict:
+
+async def get_character_list(all_summaries, api_keys=None, user_id=None, book_id=None) -> Tuple[list, str]:
+    if not all_summaries:
+        return [], "Error"
+    system = ('Experto literario. Identifica TODOS los personajes relevantes (nombre completo más usado, sin duplicados). '
+              'Responde SOLO un array JSON: [{"name": "...", "is_main": true}]')
+    budget = await _budget(api_keys)
+    found, model = {}, ""
+    for piece in _split_text(all_summaries, int(min(budget * 0.8, 100_000))):
+        raw, model = await _call_ai_with_retry(system, f"Lista los personajes de este libro:\n{piece}", 1500,
+                                               api_keys=api_keys, user_id=user_id, book_id=book_id)
+        data = _parse_json(raw)
+        for c in (data if isinstance(data, list) else []):
+            if isinstance(c, dict) and str(c.get("name", "")).strip():
+                name = str(c["name"]).strip()
+                cur = found.setdefault(name.lower(), {"name": name, "is_main": False})
+                cur["is_main"] = cur["is_main"] or bool(c.get("is_main"))
+    low = all_summaries.lower()
+
+    def mentions(c):
+        n = c["name"].lower()
+        return low.count(n) or low.count(n.split()[0])
+
+    char_list = sorted(found.values(), key=lambda c: (not c["is_main"], -mentions(c)))
+    print(f"[AI] Detectados {len(char_list)} personajes usando {model}")
+    return char_list, model
+
+
+_CHAR_KEYS = ("name", "role", "description", "personality", "arc", "relationships", "key_moments", "quotes")
+
+
+async def analyze_single_character(name, is_main, all_summaries, book, api_keys=None, user_id=None, book_id=None):
     t = "PRINCIPAL" if is_main else "SECUNDARIO"
     system = f"""Actúa como un psicólogo narratológico y crítico literario. Realiza un estudio exhaustivo del personaje {t}.
 Debes profundizar en:
@@ -411,23 +565,31 @@ Debes profundizar en:
 - Su arco de transformación a lo largo de la obra.
 - La complejidad de sus relaciones y su papel temático.
 
-Responde ESTRICTAMENTE con este esquema JSON:
+Responde ESTRICTAMENTE en español con este esquema JSON:
 {{"name":"{name}","role":"...","description":"Análisis amplio de su papel","personality":"Estudio psicológico detallado","arc":"Su evolución del inicio al fin","relationships":{{"personaje":"tipo de relación"}},"key_moments":["momento 1", "momento 2"],"quotes":["cita memorable"]}}"""
-    user = f"Contexto del libro '{book}' para analizar a '{name}':\n{_compress_text(all_summaries, 10000)}"
-    try:
-        raw, m = await _call_ai_with_retry(system, user, 3500, api_keys=api_keys, user_id=user_id, book_id=book_id)
-        return _parse_json(raw), m
-    except Exception as e:
-        print(f"[AI] Error en análisis personaje: {e}")
-        raise e
+    budget = await _budget(api_keys)
+    user = f"Contexto del libro '{book}' para analizar a '{name}':\n{_compress_text(all_summaries, int(min(budget * 0.8, 60000)))}"
+    raw, m = await _call_ai_with_retry(system, user, 3500, api_keys=api_keys, user_id=user_id, book_id=book_id)
+    data = _parse_json(raw)
+    if isinstance(data, list) and data and isinstance(data[0], dict):
+        data = data[0]
+    if not isinstance(data, dict):
+        raise AIError(f"La IA no devolvió una ficha válida de {name}")
+    detail = {k: data.get(k) for k in _CHAR_KEYS if data.get(k)}
+    detail["name"] = name
+    return detail, m
+
 
 async def generate_global_summary(summaries, book, author, api_keys=None, user_id=None, book_id=None):
     system = "Académico literario y ensayista. Escribe un ensayo magistral, profundo y estructurado en español sobre la obra completa."
-    user = f"Libro: '{book}' de {author}. Ensayo analítico basado en los resúmenes:\n{_compress_text(summaries, 12000)}"
+    budget = await _budget(api_keys)
+    ctx = await _fit(summaries, int(min(budget * 0.8, 120_000)), api_keys, user_id, book_id)
+    user = f"Libro: '{book}' de {author}. Ensayo analítico basado en los resúmenes:\n{ctx}"
     return await _call_ai_with_retry(system, user, 4000, api_keys=api_keys, user_id=user_id, book_id=book_id)
 
+
 async def generate_mindmap(summaries, book, api_keys=None, user_id=None, book_id=None):
-    system = """Experto en análisis visual. Genera un mapa mental profundo del libro.
+    system = """Experto en análisis visual. Genera un mapa mental profundo del libro, en español.
 Responde ÚNICAMENTE en formato JSON con esta estructura exacta:
 {
   "center": "Título del libro",
@@ -438,54 +600,45 @@ Responde ÚNICAMENTE en formato JSON con esta estructura exacta:
     }
   ]
 }"""
-    user = f"Contexto para el mapa mental de {book}:\n{_compress_text(summaries, 10000)}"
-    try:
-        raw, m = await _call_ai_with_retry(system, user, 4000, is_fast_task=True, api_keys=api_keys, user_id=user_id, book_id=book_id)
-        return (_parse_json(raw) or {"center": book, "branches": []}), m
-    except Exception as e:
-        print(f"[AI] Error en mapa mental: {e}")
-        raise e
+    budget = await _budget(api_keys)
+    ctx = await _fit(summaries, int(min(budget * 0.8, 100_000)), api_keys, user_id, book_id)
+    user = f"Contexto para el mapa mental de {book}:\n{ctx}"
+    for _ in range(2):
+        raw, m = await _call_ai_with_retry(system, user, 4000, api_keys=api_keys, user_id=user_id, book_id=book_id)
+        data = _parse_json(raw)
+        if isinstance(data, dict) and isinstance(data.get("branches"), list) and data["branches"]:
+            data.setdefault("center", book)
+            return data, m
+    raise AIError("La IA no devolvió un mapa mental válido")
+
 
 async def generate_podcast_script(title, author, summary, chars, api_keys=None, user_id=None, book_id=None):
-    system = "Guionista de podcast. ANA y CARLOS dialogan. Formato ANA: ... / CARLOS: ..."
-    user = f"Podcast de {title}. Contexto:\n{_compress_text(summary, 10000)}"
-    return await _call_ai_with_retry(system, user, 6000, is_fast_task=True, api_keys=api_keys, user_id=user_id, book_id=book_id)
+    system = "Guionista de podcast en español. ANA y CARLOS dialogan. Formato ANA: ... / CARLOS: ..."
+    budget = await _budget(api_keys)
+    names = ", ".join(c.get("name", "") for c in (chars or []) if c.get("name"))
+    user = (f"Podcast sobre «{title}» de {author}. Personajes: {names}\n"
+            f"Contexto:\n{_compress_text(summary, int(min(budget * 0.6, 20000)))}")
+    return await _call_ai_with_retry(system, user, 6000, api_keys=api_keys, user_id=user_id, book_id=book_id)
+
 
 async def talk_to_book(title, author, context, msg, mode="default", history=None, api_keys=None):
     system = f"Experto en {title}. Contexto:\n{_compress_text(context, 20000)}"
     return await _call_ai_with_retry(system, f"Usuario: {msg}", 2000, api_keys=api_keys)
 
+
 async def test_api_key(provider, key, model=None):
-    # Forzamos las llaves actuales para esta llamada específica
+    """Prueba una clave: listar los modelos ya la valida (no gasta cuota)."""
     ks = {"gemini": "", "groq": "", "openai": "", "preferred_model": model}
     ks[provider] = key
-    
-    # IMPORTANTE: Limpiar cualquier bloqueo previo para este proveedor antes de testear
-    if provider in _BLACKLISTED_PROVIDERS:
-        del _BLACKLISTED_PROVIDERS[provider]
-    
-    print(f"[IA] Probando API de {provider} (Modo Descubrimiento)...")
+    for bk in [k for k in _BLACKLIST if k.startswith(hashlib.sha256(key.encode()).hexdigest()[:8])]:
+        del _BLACKLIST[bk]
+    print(f"[IA] Probando API de {provider}...")
     try:
-        # 1. PASO CRÍTICO: Descubrir modelos primero (esto ya valida la API Key)
-        # Usamos force=True para asegurar que no usamos caché vieja durante un test
-        hierarchy = await _get_dynamic_hierarchy(ks, force=True)
-        
-        # Filtrar modelos para el proveedor actual
-        available_models = [m[1] for m in hierarchy if m[0] == provider]
-        
-        if not available_models:
-            # Si no hay modelos descubiertos, intentamos una llamada mínima como fallback
-            # para obtener el error real de la API (ej: "API Key invalid")
-            print(f"[IA] No se descubrieron modelos para {provider}. Intentando llamada mínima...")
-            r, m_used = await _call_ai("Responde 'OK'", "Test", 5, api_keys=ks, skip_fallback=True)
-            return True if r else False
-        
-        # 2. Si hay modelos, la API Key es válida. 
-        # SEGÚN REQUERIMIENTO: El hecho de haber obtenido la lista ya valida la llave.
-        # No hacemos la llamada de "cuota" para ahorrar tokens y evitar el 429 en el test.
-        print(f"[IA] API Key de {provider} válida. Modelos encontrados: {len(available_models)}.")
-        return True
-
+        models = await _discover_provider(provider, _ck(key))
     except Exception as e:
         print(f"[IA] Test fallido en {provider}: {e}")
-        raise e
+        raise
+    if not models:
+        raise AIError(f"{provider}: la clave es válida pero no ofrece modelos de texto utilizables")
+    print(f"[IA] API Key de {provider} válida. Modelos: {len(models)}.")
+    return True

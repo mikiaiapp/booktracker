@@ -6,13 +6,20 @@ import { api } from '../utils/api'
 import './APISettingsPage.css'
 
 const MODELS = [
-  { id: 'gemini-1.5-flash', name: 'Gemini 1.5 Flash', desc: 'Rápido y gratuito. Ideal para resumen de capítulos.', badge: 'Gratis', badgeColor: '#10b981' },
-  { id: 'gemini-1.5-pro', name: 'Gemini 1.5 Pro', desc: 'Máxima capacidad. Recomendado para Ensayos y Personajes.', badge: 'Gratis', badgeColor: '#10b981' },
+  { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', desc: 'Rápido y gratuito. Ideal para resumen de capítulos.', badge: 'Gratis', badgeColor: '#10b981' },
+  { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', desc: 'Máxima capacidad. Recomendado para Ensayos y Personajes.', badge: 'Gratis', badgeColor: '#10b981' },
   { id: 'llama-3.3-70b-versatile', name: 'Llama 3.3 70B', desc: 'Open‑source potente vía Groq Cloud.', badge: 'Gratis', badgeColor: '#10b981' },
-  { id: 'mixtral-8x7b-32768', name: 'Mixtral 8x7B', desc: 'Alta velocidad, contexto extenso (Groq).', badge: 'Gratis', badgeColor: '#10b981' },
   { id: 'gpt-4o-mini', name: 'GPT-4o Mini', desc: 'Económico y preciso (OpenAI).', badge: 'Pago', badgeColor: '#f59e0b' },
   { id: 'gpt-4o', name: 'GPT-4o', desc: 'Máxima potencia disponible (OpenAI).', badge: 'Pago', badgeColor: '#ef4444' },
 ]
+
+// Tarjetas de los modelos que el proveedor ofrece de verdad (la lista sale de las claves guardadas)
+const PROVIDER_CARD = {
+  gemini: { label: 'Google Gemini', badge: 'Gratis', badgeColor: '#10b981' },
+  groq: { label: 'Groq Cloud', badge: 'Gratis', badgeColor: '#10b981' },
+  openai: { label: 'OpenAI', badge: 'Pago', badgeColor: '#f59e0b' },
+}
+const fmtCtx = (n) => (n >= 1e6 ? `${Math.round(n / 1e5) / 10} M` : `${Math.round(n / 1000)} k`) + ' tokens'
 
 const VOICES = [
   { id: 'alloy', name: 'Alloy', desc: 'Voz equilibrada y neutra (Unisex)' },
@@ -33,8 +40,8 @@ const PROVIDERS = [
     linkLabel: 'Obtener clave gratis ↗',
     badge: 'Gratis',
     badgeColor: '#10b981',
-    description: 'Modelos Gemini 1.5 Flash y Pro.',
-    models: ['gemini-1.5-flash', 'gemini-1.5-pro'],
+    description: 'Modelos Gemini Flash y Pro.',
+    models: ['gemini-2.5-flash', 'gemini-2.5-pro'],
   },
   {
     key: 'groq',
@@ -45,8 +52,8 @@ const PROVIDERS = [
     linkLabel: 'Obtener clave gratis ↗',
     badge: 'Gratis',
     badgeColor: '#10b981',
-    description: 'Llama 3.3 70B y Mixtral 8x7B.',
-    models: ['llama-3.3-70b-versatile', 'mixtral-8x7b-32768'],
+    description: 'Llama 3.3 70B y otros modelos abiertos.',
+    models: ['llama-3.3-70b-versatile'],
   },
   {
     key: 'openai',
@@ -67,11 +74,12 @@ export default function APISettingsPage() {
   const [loading, setLoading] = useState(true)
   const [syncing, setSyncing] = useState(false)
   const [testing, setTesting] = useState({})
+  const [available, setAvailable] = useState([])
   const [settings, setSettings] = useState({
     gemini_api_key: '',
     openai_api_key: '',
     groq_api_key: '',
-    preferred_model: 'gemini-1.5-flash',
+    preferred_model: 'gemini-2.5-flash',
     tts_voice: 'alloy',
     tts_speed: '1.0',
     has_gemini: false,
@@ -156,6 +164,24 @@ export default function APISettingsPage() {
 
   useEffect(() => { fetchSettings() }, [fetchSettings])
 
+  // Modelos reales de los proveedores con clave guardada
+  const fetchModels = useCallback(async () => {
+    try {
+      const { data } = await api.get('/users/ai-models')
+      setAvailable(data.models || [])
+    } catch {
+      setAvailable([])
+    }
+  }, [])
+  useEffect(() => { fetchModels() }, [fetchModels])
+
+  const modelCards = available.length
+    ? available.map(m => {
+        const pc = PROVIDER_CARD[m.provider] || {}
+        return { id: m.id, name: m.id, desc: `${pc.label || m.provider} · contexto ${fmtCtx(m.ctx || 0)}`, badge: pc.badge, badgeColor: pc.badgeColor }
+      })
+    : MODELS
+
   // Lógica de Auto-Guardado corregida
   useEffect(() => {
     if (!lastSavedSettings.current || loading) return
@@ -195,7 +221,7 @@ export default function APISettingsPage() {
     }
     
     // Usamos el primer modelo disponible del proveedor para la prueba
-    const testModel = providerCfg.models[0]
+    const testModel = available.find(m => m.provider === provider)?.id || providerCfg.models[0]
     
     setTesting(prev => ({ ...prev, [provider]: 'loading' }))
     const tId = toast.loading(`Probando ${providerCfg.label}...`)
@@ -210,6 +236,7 @@ export default function APISettingsPage() {
       if (data.status === 'success') {
         setTesting(prev => ({ ...prev, [provider]: 'ok' }))
         toast.success(data.message, { id: tId })
+        fetchModels()
       } else {
         setTesting(prev => ({ ...prev, [provider]: 'error' }))
         toast.error(data.message || 'Error desconocido', { id: tId })
@@ -264,7 +291,7 @@ export default function APISettingsPage() {
             <h3 style={{ margin: 0 }}>Cerebro Predeterminado</h3>
           </div>
           <div className="model-grid-luxury">
-            {MODELS.map(model => {
+            {modelCards.map(model => {
               const isActive = settings.preferred_model === model.id
               return (
                 <label key={model.id} className={`luxury-card ${isActive ? 'active' : ''}`}>

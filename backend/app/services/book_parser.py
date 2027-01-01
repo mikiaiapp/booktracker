@@ -2,6 +2,7 @@
 Phase 2: Parse book structure - detect parts and chapters.
 Supports PDF (via PyMuPDF TOC + heuristics) and EPUB (via ebooklib).
 """
+import os
 import re
 from typing import Optional
 import fitz  # PyMuPDF
@@ -27,41 +28,55 @@ async def parse_book_structure(file_path: str, file_type: str) -> dict:
     return {"parts": [], "chapters": []}
 
 
+MAX_CHAPTER_CHARS = 150000
+
+JUNK_TITLE = re.compile(
+    r"^\s*(portada|cubierta|cover|sinopsis|cr[eé]ditos|copyright|legal|agradecimientos?|acknowledg|dedicatoria|"
+    r"sobre el autor|about the author|del mismo autor|otros t[ií]tulos|[ií]ndice|contenido|table of contents|"
+    r"toc|colof[oó]n|notas?|bibliograf[ií]a|title page|p[aá]gina de t[ií]tulo|t[ií]tulo)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _is_junk(title: str, text: str) -> bool:
+    """Páginas de portada, créditos, índice… (solo si son cortas: nunca se descarta contenido largo)."""
+    return bool(JUNK_TITLE.match(title or "")) and len(text or "") < 4000
+
+
 async def parse_pdf(file_path: str) -> dict:
     doc = fitz.open(file_path)
     parts = []
     chapters = []
 
-    # Try TOC first
-    toc = doc.get_toc()
+    toc = [t for t in doc.get_toc() if t[1].strip() and isinstance(t[2], int) and t[2] > 0]
     if toc:
         current_part = None
-        ch_order = 0
-        for level, title, page in toc:
-            title_clean = title.strip()
-            if not title_clean:
-                continue
-
-            # Detect parts (level 1 with part-like names)
+        for i, (level, title, page) in enumerate(toc):
+            title_clean = re.sub(r"\s+", " ", title).strip()
+            next_level = toc[i + 1][0] if i + 1 < len(toc) else level
             is_part = any(re.match(p, title_clean, re.IGNORECASE) for p in PART_PATTERNS)
 
-            if level == 1 and is_part:
+            # Una entrada con hijos es una parte/sección, no un capítulo
+            if next_level > level or (level == 1 and is_part):
                 current_part = title_clean
                 parts.append({"title": title_clean, "page": page})
-            else:
-                # Extract text for this chapter
-                text = _extract_page_range(doc, page, _next_page(toc, toc.index([level, title, page]), doc.page_count))
-                chapters.append({
-                    "title": title_clean,
-                    "part": current_part,
-                    "page_start": page,
-                    "page_end": _next_page(toc, toc.index([level, title, page]), doc.page_count),
-                    "text": text,
-                    "order": ch_order,
-                })
-                ch_order += 1
-    else:
-        # Heuristic: scan pages for chapter headings
+                continue
+
+            end = max(page, _next_page(toc, i, doc.page_count))
+            text = _extract_page_range(doc, page, end)
+            if _is_junk(title_clean, text) or len(text.strip()) < 200:
+                continue
+            chapters.append({
+                "title": title_clean,
+                "part": current_part,
+                "page_start": page,
+                "page_end": end,
+                "text": text,
+                "order": len(chapters),
+            })
+
+    # Sin índice utilizable: se buscan títulos de capítulo en las páginas
+    if len(chapters) < 2 and doc.page_count > 40:
         chapters = _heuristic_chapter_detection(doc)
 
     doc.close()
@@ -74,7 +89,7 @@ def _next_page(toc, idx, max_pages):
     return max_pages
 
 
-def _extract_page_range(doc, start: int, end: int, max_chars: int = 40000) -> str:
+def _extract_page_range(doc, start: int, end: int, max_chars: int = MAX_CHAPTER_CHARS) -> str:
     text_parts = []
     total = 0
     for page_num in range(max(0, start - 1), min(end, doc.page_count)):
@@ -110,7 +125,7 @@ def _heuristic_chapter_detection(doc) -> list:
                             if re.match(pattern, text, re.IGNORECASE):
                                 # Save previous
                                 if current_chapter:
-                                    current_chapter["text"] = "\n".join(current_text)[:40000]
+                                    current_chapter["text"] = "\n".join(current_text)[:MAX_CHAPTER_CHARS]
                                     chapters.append(current_chapter)
 
                                 current_chapter = {
@@ -129,7 +144,7 @@ def _heuristic_chapter_detection(doc) -> list:
             current_chapter["page_end"] = page_num + 1
 
     if current_chapter:
-        current_chapter["text"] = "\n".join(current_text)[:40000]
+        current_chapter["text"] = "\n".join(current_text)[:MAX_CHAPTER_CHARS]
         chapters.append(current_chapter)
 
     # Fallback: if no chapters found, treat whole book as one chunk
@@ -141,42 +156,134 @@ def _heuristic_chapter_detection(doc) -> list:
                 break
         chapters = [{"title": "Contenido completo", "part": None,
                      "page_start": 1, "page_end": doc.page_count,
-                     "text": full_text[:80000], "order": 0}]
+                     "text": full_text[:MAX_CHAPTER_CHARS], "order": 0}]
 
     return chapters
 
 
+def _flatten_toc(toc, out=None):
+    """Aplana el índice del EPUB en [(título, archivo, ancla)] respetando el orden."""
+    import ebooklib
+    from ebooklib import epub
+    out = [] if out is None else out
+    for node in toc:
+        if isinstance(node, (tuple, list)):
+            head, children = node[0], node[1] if len(node) > 1 else []
+            _flatten_toc([head], out)
+            _flatten_toc(children, out)
+        elif isinstance(node, epub.Link) or hasattr(node, "href"):
+            href = (node.href or "").split("#")
+            out.append((re.sub(r"\s+", " ", node.title or "").strip(), href[0], href[1] if len(href) > 1 else ""))
+    return out
+
+
+def _html_text(html: str) -> str:
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    for tag in soup(["nav", "script", "style"]):
+        tag.decompose()
+    return soup.get_text(separator="\n", strip=True)
+
+
+def _split_by_anchors(html: str, anchors: list) -> list:
+    """Trocea el HTML de un archivo por los identificadores indicados (en orden de aparición)."""
+    pos = []
+    for a in anchors:
+        m = re.search(r"""id\s*=\s*["']%s["']""" % re.escape(a), html)
+        pos.append(html.rfind("<", 0, m.start()) if m else -1)
+    return pos
+
+
 async def parse_epub(file_path: str) -> dict:
+    """
+    Capítulos según el índice (TOC) del EPUB; los archivos internos que no figuran en el índice
+    (cortes de página, notas…) se unen al capítulo anterior en lugar de contar como capítulos.
+    """
     import ebooklib
     from ebooklib import epub
     from bs4 import BeautifulSoup
 
     book = epub.read_epub(file_path)
-    chapters = []
-    parts = []
-    order = 0
 
-    for item in book.get_items_of_type(ebooklib.ITEM_DOCUMENT):
-        soup = BeautifulSoup(item.get_content(), "html.parser")
-        title_tag = soup.find(["h1", "h2", "h3", "title"])
-        title = title_tag.get_text(strip=True) if title_tag else item.get_name()
+    # Documentos en orden de lectura
+    docs = []
+    for idref, _linear in book.spine:
+        item = book.get_item_with_id(idref)
+        if item is not None and item.get_type() == ebooklib.ITEM_DOCUMENT:
+            docs.append(item)
+    if not docs:
+        docs = list(book.get_items_of_type(ebooklib.ITEM_DOCUMENT))
 
-        # Remove headings from text
-        for tag in soup(["h1", "h2", "h3", "nav", "script", "style"]):
-            tag.decompose()
+    def norm(h):
+        return os.path.basename((h or "").split("#")[0])
 
-        text = soup.get_text(separator="\n", strip=True)
-        if len(text) < 100:
+    toc_entries = _flatten_toc(book.toc)
+    by_file = {}
+    for title, href, frag in toc_entries:
+        by_file.setdefault(norm(href), []).append((title, frag))
+    has_toc = len(by_file) >= 2
+
+    chapters, parts = [], []
+    current = None
+
+    def start(title, text):
+        nonlocal current
+        current = {"title": title or "Capítulo", "part": None, "page_start": None, "page_end": None,
+                   "text": text, "order": len(chapters)}
+        chapters.append(current)
+
+    for item in docs:
+        name = norm(item.get_name())
+        if "nav" in (getattr(item, "properties", None) or []):
             continue
+        raw = item.get_content().decode("utf-8", errors="ignore")
+        soup = BeautifulSoup(raw, "html.parser")
+        head = soup.find(["h1", "h2", "h3"])
+        own_title = re.sub(r"\s+", " ", head.get_text(" ", strip=True)).strip() if head else ""
+        entries = by_file.get(name, [])
 
-        chapters.append({
-            "title": title,
-            "part": None,
-            "page_start": None,
-            "page_end": None,
-            "text": text[:40000],
-            "order": order,
-        })
-        order += 1
+        # Varias entradas del índice dentro del mismo archivo: se trocea por anclas
+        anchored = [(t, f) for t, f in entries if f]
+        if len(entries) > 1 and len(anchored) >= len(entries) - 1:
+            anchors = [f for _t, f in entries if f]
+            pos = _split_by_anchors(raw, anchors)
+            cuts = [(p, entries[[e[1] for e in entries].index(a)][0]) for a, p in zip(anchors, pos) if p >= 0]
+            cuts.sort()
+            if cuts:
+                if cuts[0][0] > 0 and current is not None:
+                    current["text"] += "\n" + _html_text(raw[:cuts[0][0]])
+                for k, (p, t) in enumerate(cuts):
+                    q = cuts[k + 1][0] if k + 1 < len(cuts) else len(raw)
+                    txt = _html_text(raw[p:q])
+                    start(t, txt)
+                continue
 
-    return {"parts": parts, "chapters": chapters}
+        text = _html_text(raw)
+        if entries:
+            title = entries[0][0] or own_title or name
+            if _is_junk(title, text):
+                continue
+            start(title, text)
+        elif has_toc:
+            # Archivo fuera del índice: continuación del capítulo anterior
+            if current is not None:
+                current["text"] += "\n" + text
+            elif len(text) >= 1500 and not _is_junk(own_title, text):
+                start(own_title or "Inicio", text)
+        else:
+            # EPUB sin índice: nuevo capítulo solo si el archivo tiene título y cuerpo suficiente
+            if current is not None and (len(text) < 1500 or (not own_title and len(text) < 6000)):
+                current["text"] += "\n" + text
+            elif not _is_junk(own_title, text):
+                start(own_title or name, text)
+
+    # Limpieza final: apartados vacíos fuera, texto acotado y orden renumerado
+    final = []
+    for c in chapters:
+        c["text"] = c["text"].strip()
+        if len(c["text"]) < 200:
+            continue
+        c["text"] = c["text"][:MAX_CHAPTER_CHARS]
+        c["order"] = len(final)
+        final.append(c)
+    return {"parts": parts, "chapters": final}
