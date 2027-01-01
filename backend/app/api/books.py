@@ -263,6 +263,26 @@ async def list_books(
         )
         ch_counts = {r[0]: r[1] for r in ch_counts_res.all()}
 
+    # Capítulos que aún NO están resumidos (ni saltados por no tener texto): la fase 3 no está hecha mientras haya alguno
+    from sqlalchemy import or_, and_
+    missing3 = {}
+    if real_book_ids:
+        m_res = await db.execute(
+            select(Chapter.book_id, func.count(Chapter.id))
+            .where(
+                Chapter.book_id.in_(real_book_ids),
+                or_(
+                    Chapter.summary_status == "error",
+                    and_(
+                        Chapter.summary_status.notin_(["done", "skipped"]),
+                        or_(Chapter.summary.is_(None), func.length(Chapter.summary) <= 50),
+                    ),
+                ),
+            )
+            .group_by(Chapter.book_id)
+        )
+        missing3 = {r[0]: r[1] for r in m_res.all()}
+
     char_counts = {}
     if real_book_ids:
         char_counts_res = await db.execute(
@@ -288,7 +308,8 @@ async def list_books(
         p1_done = b.phase1_done or (b.title and b.author and b.status != "shell")
         has_chapters = ch_counts.get(b.id, 0) > 0
         p2_done = b.phase2_done or has_chapters
-        p3_done = b.phase3_done or has_chapters # Si hay capítulos en lista, suele estar hecha la estructura
+        # Resúmenes: hechos solo si TODOS los capítulos con texto están resumidos (antes bastaba con que hubiera capítulos)
+        p3_done = has_chapters and missing3.get(b.id, 0) == 0
         p4_done = b.phase4_done or (char_counts.get(b.id, 0) > 0)
         p5_done = b.phase5_done or (b.global_summary and len(b.global_summary) > 50) or (b.mindmap_data and len(str(b.mindmap_data)) > 50)
         p6_done = b.phase6_done or (b.podcast_audio_path is not None)

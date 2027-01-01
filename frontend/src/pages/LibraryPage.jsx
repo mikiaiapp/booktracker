@@ -551,6 +551,10 @@ export default function LibraryPage() {
                   <div className="cover-status">
                     {book.is_shared ? (
                       <span className="cover-badge shared-badge-tag" style={{background: 'var(--ink)', color: 'var(--gold)', border: '1px solid var(--gold)', boxShadow: '0 2px 8px rgba(0,0,0,0.2)'}}>👥 Compartido</span>
+                    ) : (queueState?.active === book.id || (queueState?.queue || []).some(e => e.book_id === book.id)) && !['shell', 'shell_error'].includes(book.status) ? (
+                      /\b(cuota|agotad)/i.test(`${queueState?.infos?.[book.id]?.msg || ''} ${queueState?.infos?.[book.id]?.model || ''}`)
+                        ? <span className="cover-badge processing" style={{background: '#b56b00', color: 'white'}}>⏸ En pausa · cuota</span>
+                        : <span className="cover-badge processing">En curso…</span>
                     ) : book.status === 'complete' ? (
                       <span className="cover-badge analyzed">✦ Analizado</span>
                     ) : book.status === 'queued' ? (

@@ -4,6 +4,10 @@
 
 ## [2.12.0] - 2027-01-01
 
+### 🧭 Estado real de un libro
+- **Un libro con capítulos sin resumir ya no sale «Analizado»**: la biblioteca calcula la fase de resúmenes con los capítulos reales (antes bastaba con que hubiera capítulos). Sale «A medias», y mientras esté en la cola, **«En curso…»** o **«⏸ En pausa · cuota»** si espera a recuperar la cuota de IA.
+- **Resumen detallado sin «hechos clave»** (están en la vista Breve): resumen narrativo y, al final, un **«Apunte»** de análisis ligero de 2-3 frases en un recuadro. El audio tampoco lee ya los hechos clave.
+
 ### 📚 Bibliografía (segunda pasada)
 - Las obras casi idénticas a un libro de tu biblioteca (p. ej. «La núvia gitana» / «La novia gitana») se ocultan sin necesidad de IA; las demás traducciones («La fiancée gitane», «La Xarxa Porpra») se unen con IA en la limpieza diaria (solo se da por hecha si la IA respondió; si no, se reintenta).
 - Se descartan las «frases» que se colaron como título (p. ej. «El nombre de Carmen Mola es un seudónimo…») y se desactiva la traducción título a título, que era la que las producía.

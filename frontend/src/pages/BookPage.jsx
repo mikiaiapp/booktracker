@@ -2465,17 +2465,22 @@ const ChaptersTab = React.memo(({ chapters = [], expanded, setExpanded, bookId, 
                         {(() => {
                           const sp = chapterSpoken(ch)
                           return (<>
-                            {ch.summary
-                              ? <ReadText text={ch.summary} type="chapter" itemId={ch.id} before={sp.summaryStart} total={sp.total} />
-                              : 'Sin resumen disponible.'}
-                            {ch.key_events?.length > 0 && (
-                              <div className="key-events">
-                                <strong>Eventos Clave</strong>
-                                <ul>{ch.key_events.map((e, ei) => (
-                                  <li key={ei}><ReadText text={String(e)} type="chapter" itemId={ch.id} before={sp.evStart[ei] ?? sp.total} total={sp.total} /></li>
-                                ))}</ul>
-                              </div>
-                            )}
+                            {(() => {
+                              // Resumen narrativo + (si lo trae) el «Apunte» de análisis al final; los hechos clave están en la vista Breve
+                              if (!ch.summary) return 'Sin resumen disponible.'
+                              const m = ch.summary.match(/^([\s\S]*?)\n+\s*Apunte:\s*([\s\S]*)$/)
+                              const story = m ? m[1].trim() : ch.summary
+                              const note = m ? m[2].trim() : ''
+                              return (<>
+                                <ReadText text={story} type="chapter" itemId={ch.id} before={sp.summaryStart} total={sp.total} />
+                                {note && (
+                                  <div className="chapter-note">
+                                    <strong>Apunte</strong>
+                                    <ReadText text={note} type="chapter" itemId={ch.id} before={sp.total - note.length} total={sp.total} />
+                                  </div>
+                                )}
+                              </>)
+                            })()}
                           </>)
                         })()}
                         {!hasSummary && !isShared && (

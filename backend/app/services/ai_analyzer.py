@@ -500,7 +500,7 @@ REGLAS:
 - El resumen es narración de hechos, NO un comentario: prohibido valorar, interpretar simbolismos, describir el tono o la atmósfera, o hablar de «el autor» y «la obra». No empieces con «En este capítulo…» ni «El capítulo explora…»: empieza directamente por los hechos.
 - Usa SOLO lo que aparece en el texto; no inventes ni supongas. Si el texto es muy breve o es una portada, un epígrafe o la página de una parte, dilo en una frase y no rellenes.
 - Longitud según el capítulo: unas 80-150 palabras si es corto; 150-300 si es medio; hasta 400 si es largo y denso. Varios párrafos cortos si hay varias escenas.
-- Solo al final, si aporta algo, puedes añadir UNA o DOS frases de análisis en un último párrafo que empiece por «Apunte:» (p. ej. una pista que conviene recordar, un personaje que cambia). Nunca más que eso.
+- Termina SIEMPRE con un último párrafo corto que empiece por «Apunte:» con un ligero análisis del capítulo en 2 o 3 frases (qué cambia, qué pista conviene recordar, qué tema o personaje gana peso). Nunca más que eso: el resumen va antes y manda.
 Responde ESTRICTAMENTE con un JSON con las claves 'summary' (el resumen narrativo) y 'key_events' (lista de 3 a 8 hechos concretos, una frase cada uno, en orden). Escribe en español."""
 
 

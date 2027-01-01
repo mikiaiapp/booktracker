@@ -89,6 +89,8 @@ Cada libro pasa por las fases **en orden y no avanza sin terminar la anterior**.
 - **Voz:** si el motor elegido agota la cuota (`TTSQuotaError`) o falla, `get_tts_audio` sirve la voz de Microsoft equivalente (mismo género), la guarda en caché con su propio nombre y bloquea el motor 30 min (`_TTS_BLOCK`). `GET /api/analysis/tts/status` dice qué motores están bloqueados y hasta cuándo; la app lo muestra al empezar a sonar. Sin ninguna clave, `resolve_voice` ya elige Microsoft.
 
 ### Estilo de los resúmenes de capítulo
+**Detallado** = resumen narrativo + recuadro «Apunte» (análisis ligero de 2-3 frases, último párrafo del resumen); **Breve** = los hechos clave. El audio lee «título. resumen» (sin hechos clave). El estado de la fase 3 en la biblioteca se calcula con los capítulos reales (`GET /api/books`: `missing3`).
+
 El prompt (`_SUMMARY_SYSTEM` en `ai_analyzer.py`) pide un **resumen narrativo**: qué ocurre, en orden y en presente, con datos concretos del texto, sin valoraciones; longitud según el capítulo; un «Apunte:» final opcional; 3-8 hechos clave. Hasta la v2.11 el prompt pedía un análisis crítico (tono, simbolismos, psicología), por eso los resúmenes anteriores son de ese tipo. Las portadillas de parte (título «PARTE…»/«LIBRO…» con menos de 1.500 caracteres) se marcan `skipped`. Rehacerlos: botón en Ajustes → Inteligencia artificial o `POST /api/analysis/{id}/resummarize` (fase 3 con `force`; no toca personajes, ensayo ni podcast).
 
 ## 7. Escucha (lectura en voz alta)

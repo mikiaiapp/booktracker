@@ -56,7 +56,7 @@ export default function InteractiveTimeline({ chapters }) {
                     {item.events.map((event, ei) => (
                       <div key={ei} className="event-pill">
                         <Flag size={10} className="event-icon" />
-                        <span><ReadText text={String(event)} type="chapter" itemId={item.id} before={item.sp.evStart[ei] ?? item.sp.total} total={item.sp.total} /></span>
+                        <span>{String(event)}</span>
                       </div>
                     ))}
                   </div>

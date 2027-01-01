@@ -21,19 +21,10 @@ const subscribe = (fn) => { subs.add(fn); return () => subs.delete(fn) }
 const snapshot = () => state
 export const useReadProgress = () => useSyncExternalStore(subscribe, snapshot)
 
-// Texto que se lee en voz alta para un capítulo (tiene que coincidir con el del servidor: título. resumen. Eventos clave: …)
+// Texto que se lee en voz alta para un capítulo (tiene que coincidir con el del servidor: «título. resumen»)
 export function chapterSpoken(ch) {
-  let events = ch.key_events
-  if (typeof events === 'string') { try { events = JSON.parse(events) } catch { events = [] } }
-  events = Array.isArray(events) ? events.map(String).filter(Boolean) : []
   const head = `${ch.title}. `
   const summary = ch.summary || ''
-  let total = head.length + summary.length
-  const evStart = []
-  if (events.length) {
-    let pos = total + '. Eventos clave: '.length
-    events.forEach(e => { evStart.push(pos); pos += e.length + 2 })
-    total = pos - 2
-  }
-  return { total: Math.max(total, 1), summaryStart: head.length, events, evStart }
+  const total = head.length + summary.length
+  return { total: Math.max(total, 1), summaryStart: head.length, events: [], evStart: [] }
 }

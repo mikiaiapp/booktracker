@@ -918,7 +918,7 @@ async def get_tts_audio(
                                 if events and isinstance(events, list):
                                     str_events = [str(e) for e in events if e]
                                     if str_events:
-                                        text_to_speak += ". Eventos clave: " + ". ".join(str_events)
+                                        pass  # los hechos clave ya no se leen: el resumen los cuenta (y sale en la vista Breve)
                             except Exception:
                                 pass
 
@@ -1027,7 +1027,7 @@ async def get_tts_audio(
                         if events and isinstance(events, list):
                             str_events = [str(e) for e in events if e]
                             if str_events:
-                                text_to_speak += ". Eventos clave: " + ". ".join(str_events)
+                                pass  # los hechos clave ya no se leen: el resumen los cuenta (y sale en la vista Breve)
                     except Exception:
                         pass
             elif type == "character":
