@@ -397,7 +397,17 @@ export default function BookPage() {
         const params = new URLSearchParams(el.src.split('?')[1] || '')
         const t = params.get('type')
 
+        // El <audio> no da el motivo: se consulta la misma dirección para explicarlo (cuota, falta de clave, servidor reiniciándose…)
+        const failedSrc = el.src
         toast.error("No se pudo cargar el audio del servidor.", { id: 'tts-error' })
+        fetch(failedSrc, { headers: { Range: 'bytes=0-0' } }).then(async r => {
+          if (r.ok) return
+          let msg = ''
+          try { msg = (await r.json()).detail } catch {}
+          if ([502, 503, 504].includes(r.status)) msg = 'El servidor se está reiniciando. Inténtalo de nuevo en un minuto.'
+          if (r.status === 429 && !msg) msg = 'Se ha agotado la cuota de voz. Inténtalo más tarde o elige otra voz.'
+          if (msg) toast.error(msg, { id: 'tts-error', duration: 8000 })
+        }).catch(() => {})
         if (t === 'chapter') {
           setTtsPlaying(false)
           setTtsChapter(null)

@@ -15,6 +15,7 @@
 - **Bibliografía sin duplicados**: una entrada por obra (nuevas ediciones, reediciones y traducciones se unen; ISBN-10/13 igualados; la IA solo agrupa y nunca une volúmenes distintos). Estado claro de cada obra (analizada, en análisis, sin analizar, fuera de la biblioteca) y resumen de totales.
 
 ### 🔊 Voz
+- **Errores de audio con motivo**: si el audio no carga, el aviso explica por qué (cuota agotada, falta de clave, servidor reiniciándose).
 - **Bola de «Capítulos» fiel a los resúmenes**: la pestaña solo se pone verde cuando todos los capítulos con texto están resumidos, y naranja si están a medias; al rehacer los resúmenes, la fase 3 vuelve a naranja hasta terminar.
 - **Misma voz en todo**: el audio en caché de *otra* voz solo se reutiliza si no hay clave para generarlo con la voz elegida (libros compartidos sin claves propias). Antes, un audio antiguo de otra voz (p. ej. la sinopsis) ganaba a la voz elegida en Ajustes.
 - **Pestaña Capítulos sin botonera duplicada**: se quitan Escuchar/Pausar/Parar de la cabecera de la pestaña (quedan los de la cabecera del libro y los de cada capítulo).
