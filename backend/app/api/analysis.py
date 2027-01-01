@@ -267,6 +267,14 @@ async def resummarize_all(
     return {"status": "ok", "enqueued": n}
 
 
+@router.post("/fill-years")
+async def fill_years(current_user: User = Depends(get_current_user)):
+    """Busca en segundo plano el año de publicación de los libros y obras sin él."""
+    from app.workers.tasks import fill_years_task
+    t = fill_years_task.delay(current_user.id)
+    return {"status": "processing", "task_id": t.id}
+
+
 @router.post("/repair-all-events")
 async def repair_all_events(
     current_user: User = Depends(get_current_user),

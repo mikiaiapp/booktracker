@@ -418,6 +418,8 @@ export default function LibraryPage() {
     .filter(b => !search ||
       b.title.toLowerCase().includes(search.toLowerCase()) ||
       b.author?.toLowerCase().includes(search.toLowerCase()))
+    // Por fecha de publicación: el más moderno primero; sin fecha al final
+    .sort((a, b) => (b.year || 0) - (a.year || 0) || (a.title || '').localeCompare(b.title || ''))
 
   const totalReal = allBooks.length
 

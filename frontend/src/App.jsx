@@ -49,6 +49,17 @@ export default function App() {
     }
   }, [token])
 
+  // Busca el año de publicación de los libros que aún no lo tienen (como mucho una vez al día por navegador)
+  useEffect(() => {
+    if (!token) return
+    try {
+      const hoy = new Date().toISOString().slice(0, 10)
+      if (localStorage.getItem('years_day') === hoy) return
+      localStorage.setItem('years_day', hoy)
+      analysisAPI.fillYears().catch(() => {})
+    } catch {}
+  }, [token])
+
   return (
     <BrowserRouter>
       <Toaster

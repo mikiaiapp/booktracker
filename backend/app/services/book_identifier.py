@@ -932,3 +932,69 @@ async def download_cover(cover_url: str, covers_dir: str, book_id: str) -> Optio
 
     print(f"Cover no descargable tras {len(header_variants)} intentos: {cover_url[:80]}")
     return None
+
+
+async def find_publication_year(title: str, author: Optional[str] = None, isbn: Optional[str] = None) -> Optional[int]:
+    """
+    Año de primera publicación de un libro: Open Library (first_publish_year) y, si no, Google Books (fecha más antigua
+    entre las ediciones que coinciden en título y autor, o la de su ISBN). None si no se encuentra con seguridad.
+    """
+    from app.services.biblio_dedupe import title_key
+    import datetime as _dt
+    limite = _dt.date.today().year + 1
+    wanted = title_key(title or "")
+    last = ""
+    if author:
+        partes = [w for w in re.sub(r"[^a-záéíóúñü ]", " ", author.lower()).split() if len(w) > 2]
+        last = partes[-1] if partes else ""
+
+    def ok_year(y):
+        return isinstance(y, int) and 1400 <= y <= limite
+
+    def same(t: str) -> bool:
+        k = title_key(t or "")
+        return bool(k) and (k == wanted or (len(wanted) > 6 and (wanted in k or k in wanted)))
+
+    async with httpx.AsyncClient(timeout=20, follow_redirects=True) as c:
+        # Open Library
+        try:
+            q = f"https://openlibrary.org/search.json?title={quote(title)}&limit=8&fields=title,author_name,first_publish_year"
+            if author:
+                q += f"&author={quote(author)}"
+            r = await c.get(q)
+            if r.status_code == 200:
+                ys = []
+                for d in r.json().get("docs", []):
+                    if not same(d.get("title", "")):
+                        continue
+                    if last and not any(last in (a or "").lower() for a in d.get("author_name", [])):
+                        continue
+                    if ok_year(d.get("first_publish_year")):
+                        ys.append(d["first_publish_year"])
+                if ys:
+                    return min(ys)
+        except Exception as e:
+            print(f"[AÑO] Open Library «{title}»: {e}")
+        # Google Books
+        try:
+            qs = [f"isbn:{isbn}"] if isbn else []
+            qs.append(f"intitle:{title}" + (f"+inauthor:{author}" if author else ""))
+            ys = []
+            for qq in qs:
+                r = await c.get("https://www.googleapis.com/books/v1/volumes", params={"q": qq, "maxResults": 20})
+                if r.status_code != 200:
+                    continue
+                for it in r.json().get("items", []):
+                    info = it.get("volumeInfo", {})
+                    if not same(info.get("title", "")):
+                        continue
+                    if last and not any(last in (a or "").lower() for a in info.get("authors", [])):
+                        continue
+                    y = str(info.get("publishedDate", ""))[:4]
+                    if y.isdigit() and ok_year(int(y)):
+                        ys.append(int(y))
+                if ys:
+                    return min(ys)
+        except Exception as e:
+            print(f"[AÑO] Google Books «{title}»: {e}")
+    return None

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Header, Request, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, desc
 from pydantic import BaseModel
 from typing import Optional, List
 import os
@@ -245,7 +245,7 @@ async def list_books(
     response.headers["Pragma"] = "no-cache"
     response.headers["Expires"] = "0"
     from sqlalchemy import func
-    result = await db.execute(select(Book).order_by(Book.created_at.desc()))
+    result = await db.execute(select(Book).order_by(desc(Book.year).nulls_last(), Book.created_at.desc()))   # más moderno primero
     books = result.scalars().all()
     
     # Conteo de capítulos y personajes
@@ -313,7 +313,7 @@ async def list_books(
             "phase1_done": p1_done, "phase2_done": p2_done,
             "phase3_done": p3_done, "phase4_done": p4_done,
             "phase5_done": p5_done, "phase6_done": p6_done,
-            "created_at": b.created_at,
+            "created_at": b.created_at, "year": getattr(b, "year", None),
             "has_chapters": has_chapters,
             "has_characters": char_counts.get(b.id, 0) > 0,
             "is_shared": is_shared,

@@ -84,3 +84,31 @@ class ConBiblioteca(unittest.TestCase):
             return '{"grupos":[]}', "m"
         out = asyncio.run(bd.reconcile([{"title": "El veneno"}], ["Otro libro"], "X", ai))
         self.assertEqual([e["title"] for e in out], ["El veneno"])
+
+
+class AnioDePublicacion(unittest.TestCase):
+    def test_primera_publicacion_open_library(self):
+        import httpx
+        from app.services import book_identifier as bi
+
+        class R:
+            status_code = 200
+            def json(self):
+                return {"docs": [
+                    {"title": "El infierno", "author_name": ["Carmen Mola"], "first_publish_year": 2023},
+                    {"title": "Otro libro", "author_name": ["Carmen Mola"], "first_publish_year": 1999},
+                    {"title": "El infierno", "author_name": ["Otra Persona"], "first_publish_year": 1950}]}
+
+        class C:
+            def __init__(self, *a, **k): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *a): return False
+            async def get(self, *a, **k): return R()
+
+        orig = httpx.AsyncClient
+        httpx.AsyncClient = C
+        try:
+            y = asyncio.run(bi.find_publication_year("El infierno", "Carmen Mola"))
+        finally:
+            httpx.AsyncClient = orig
+        self.assertEqual(y, 2023)

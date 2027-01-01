@@ -4,6 +4,10 @@
 
 ## [2.12.0] - 2027-01-01
 
+### 📅 Fechas de publicación
+- **La biblioteca se ordena por fecha de publicación, el más moderno primero** (sin fecha, al final); igual que las listas de cada autor.
+- **Búsqueda del año de publicación** de todos los libros (y obras de las bibliografías) que no lo tienen: Open Library (primera publicación) y, si no, Google Books (fecha más antigua de las ediciones que coinciden en título y autor). Se lanza sola como mucho una vez al día al abrir la app (`POST /api/analysis/fill-years`).
+
 ### ⏸️ Cuota de IA y de voz
 - **Voz de Microsoft (Edge) gratis, sin clave y sin cuota**: 3 voces en español de España en Ajustes. Es además la **reserva automática**: si Gemini u OpenAI se quedan sin cuota (o sin clave), el audio suena con la voz de Microsoft del mismo género y se avisa («Cuota de voz de Gemini agotada… se volverá a intentar sobre las HH:MM»). Dependencia nueva: `edge-tts` (servicio de lectura de Edge, no oficial).
 - **Resúmenes: un capítulo fallado ya no da la fase por buena.** Si ningún modelo responde, el capítulo queda pendiente y la fase se **pausa con temporizador** y reintenta (15 min; si la cuota es diaria, hasta su reinicio: medianoche del Pacífico en Gemini, UTC en Groq/OpenAI). Solo tras 3 rondas fallidas un capítulo se marca como fallado. Al reanudar se muestra «IA disponible de nuevo».

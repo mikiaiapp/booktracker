@@ -916,3 +916,53 @@ def fetch_shell_metadata(user_id: str, book_id: str):
                 update_progress(user_id, book_id, "phase1", 100, "No se encontraron metadatos adicionales")
                 
     return run_async(_fsm())
+
+
+@celery_app.task(name="fill_years_task")
+def fill_years_task(user_id: str):
+    """Busca el año de publicación de los libros (y de las obras de las bibliografías) que no lo tienen."""
+    async def _fy():
+        from app.services.book_identifier import find_publication_year
+        async for db in get_user_db(user_id):
+            books = (await db.execute(select(Book))).scalars().all()
+            cache, n_books, n_bib = {}, 0, 0
+
+            async def year_of(title, author, isbn):
+                k = (title or "").lower().strip() + "|" + (author or "").lower().strip()
+                if k not in cache:
+                    cache[k] = await find_publication_year(title, author, isbn)
+                    await asyncio.sleep(0.4)
+                return cache[k]
+
+            for b in books:
+                if getattr(b, "shared_by_user_id", None) is not None or b.year:
+                    continue
+                y = await year_of(b.title, b.author, b.isbn)
+                if y:
+                    b.year = y
+                    n_books += 1
+                    await db.commit()
+            # Obras de las bibliografías sin año (una vez por autor)
+            hechos = set()
+            for b in books:
+                bib = b.author_bibliography
+                if not bib or (b.author or "").lower() in hechos:
+                    continue
+                hechos.add((b.author or "").lower())
+                cambiado = False
+                nueva = []
+                for e in bib:
+                    if isinstance(e, dict) and not e.get("year") and e.get("title"):
+                        y = await year_of(e["title"], b.author, e.get("isbn"))
+                        if y:
+                            e = {**e, "year": y}
+                            cambiado = True
+                            n_bib += 1
+                    nueva.append(e)
+                if cambiado:
+                    for same in books:
+                        if (same.author or "").lower() == (b.author or "").lower():
+                            same.author_bibliography = nueva
+                    await db.commit()
+            print(f"[AÑO] Años de publicación encontrados: {n_books} libros, {n_bib} obras de bibliografías")
+    return run_async(_fy())
