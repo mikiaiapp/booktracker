@@ -1027,6 +1027,17 @@ export default function BookPage() {
     return true
   }
 
+  // Estado de cada pestaña. «Capítulos» solo es verde si TODOS los capítulos con texto están resumidos
+  // (la fase 2 —trocear el libro— puede estar hecha con los resúmenes a medias)
+  const tabState = (t) => {
+    if (t.id === 'chapters') {
+      const real = chapters.filter(c => c.summary_status !== 'skipped')
+      const done = real.filter(c => c.summary_status === 'done').length
+      if (real.length > 0) return done === real.length ? 'done' : (done > 0 || statusInfo?.[t.statusKey] ? 'partial' : 'todo')
+    }
+    return statusInfo?.[t.statusKey] ? 'done' : 'todo'
+  }
+
   // Qué suena ahora (para la cabecera)
   const nowPlayingLabel = (() => {
     if (audioPlaying || (anyPaused && lastSourceRef.current === 'podcast')) return 'Podcast'
@@ -1638,7 +1649,8 @@ export default function BookPage() {
       <div className="book-tabs">
         <div className="tabs-bar tabs-bar-desktop">
           {TABS.map(t => {
-            const isDone = statusInfo?.[t.statusKey]
+            const tState = tabState(t)
+            const isDone = tState === 'done'
             const isTabProcessing = isProcessing && progressMsg && (t.label.toLowerCase().includes(progressMsg.toLowerCase()) || (t.id === 'summary' && progressMsg.toLowerCase().includes('global')))
             
             return (
@@ -1650,6 +1662,7 @@ export default function BookPage() {
                 <t.icon size={18} />
                 <span className="tab-btn-text">{t.label}</span>
                 {isDone && <div className="tab-status-dot" title="Completado" />}
+                {tState === 'partial' && <div className="tab-status-dot" title="A medias" style={{ background: '#f39c12' }} />}
                 {isTabProcessing && <Loader size={12} className="spin" style={{marginLeft:'auto'}} />}
               </button>
             )
@@ -1666,7 +1679,7 @@ export default function BookPage() {
             >
               {TABS.map(t => (
                 <option key={t.id} value={t.id}>
-                  {t.label} {statusInfo?.[t.statusKey] ? '🟢' : ''}
+                  {t.label} {({ done: '🟢', partial: '🟠' })[tabState(t)] || ''}
                 </option>
               ))}
             </select>

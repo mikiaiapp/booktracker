@@ -392,6 +392,7 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                     for c in chaps:
                         if c.summary_status in ("done", "error"):
                             c.summary_status = "pending"
+                    book.phase3_done = False   # las bolas de fase pasan a naranja mientras se rehacen los resúmenes
                 # Apartados sin contenido narrativo: no se gasta IA
                 for c in chaps:
                     n = len((c.raw_text or "").strip())
