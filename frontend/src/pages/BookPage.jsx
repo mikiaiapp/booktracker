@@ -134,6 +134,8 @@ export default function BookPage() {
   const continuousRef = React.useRef(continuous)
   continuousRef.current = continuous
   const nextSectionRef = React.useRef(null)
+  const prefetchNextRef = React.useRef(null)
+  const prefetchedRef = React.useRef(new Set())
   const lastSourceRef = React.useRef(null)   // 'tts' | 'podcast': qué fue lo último que sonó
   const infoStorageKey = `tts_info_pos_${id}`
   const podcastStorageKey = `podcast_pos_${id}`
@@ -216,6 +218,7 @@ export default function BookPage() {
         el.playbackRate = ttsSpeed
         const params = new URLSearchParams(el.src.split('?')[1] || '')
         const t = params.get('type')
+        prefetchNextRef.current?.(t, params.get('chapter_id'), params.get('character_id'))
 
         if (t === 'chapter') {
           setTtsPlaying(true)
@@ -976,6 +979,45 @@ export default function BookPage() {
     return playInfoType(t)
   }
   // Se actualiza en cada render para que el «ended» (registrado una sola vez) use siempre lo último
+  // Precarga: mientras suena un apartado, se pide ya el audio del siguiente para que el servidor lo genere y lo guarde;
+  // al llegar su turno ya está listo y arranca al instante
+  prefetchNextRef.current = (type, chapterId, characterId) => {
+    if (!continuousRef.current) return
+    const token = localStorage.getItem('bt_token')
+    const mk = (t, ch, cr) => {
+      let u = `${analysisAPI.ttsAudioUrl(id)}?type=${t}&token=${encodeURIComponent(token)}`
+      if (ch) u += `&chapter_id=${encodeURIComponent(ch)}`
+      if (cr) u += `&character_id=${encodeURIComponent(cr)}`
+      return u
+    }
+    const sectionFirst = (t) => {
+      if (t === 'chapter') { const c = chaptersRef.current.find(x => x.summary_status === 'done'); return c && mk('chapter', c.id) }
+      if (t === 'character') { const c = charactersRef.current[0]; return c && mk('character', null, c.id) }
+      return mk(t)
+    }
+    const afterSection = (t) => {
+      const i = READ_SEQUENCE.indexOf(t)
+      const next = READ_SEQUENCE.slice(i + 1).find(x => hasContent(x))
+      return next ? sectionFirst(next) : null
+    }
+    let url = null
+    if (type === 'chapter') {
+      const list = chaptersRef.current.filter(x => x.summary_status === 'done')
+      const i = list.findIndex(x => String(x.id) === String(chapterId))
+      url = i >= 0 && list[i + 1] ? mk('chapter', list[i + 1].id) : afterSection('chapter')
+    } else if (type === 'character') {
+      const list = charactersRef.current
+      const i = list.findIndex(x => String(x.id) === String(characterId))
+      url = i >= 0 && list[i + 1] ? mk('character', null, list[i + 1].id) : afterSection('character')
+    } else if (READ_SEQUENCE.includes(type)) {
+      url = afterSection(type)
+    }
+    if (!url || prefetchedRef.current.has(url)) return
+    prefetchedRef.current.add(url)
+    // Range 0-0: el servidor genera y guarda el audio completo, pero solo viaja un byte
+    fetch(url, { headers: { Range: 'bytes=0-0' } }).catch(() => prefetchedRef.current.delete(url))
+  }
+
   nextSectionRef.current = (t) => {
     const i = READ_SEQUENCE.indexOf(t)
     if (i < 0) return false

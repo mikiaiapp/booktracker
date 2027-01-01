@@ -137,7 +137,7 @@ def pcm_to_mp3(pcm: bytes, rate: int = 24000) -> bytes:
     return r.stdout
 
 
-GEMINI_TROZO = 2200      # caracteres por petición: más trozos pequeños en paralelo arrancan antes que uno grande
+GEMINI_TROZO = 1500      # caracteres por petición: más trozos pequeños en paralelo arrancan antes que uno grande
 GEMINI_PARALELO = 4
 OPENAI_PARALELO = 4
 
