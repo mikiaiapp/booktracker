@@ -1,4 +1,5 @@
 import asyncio
+import re
 import os
 from sqlalchemy import select, delete, func, or_
 from app.workers.celery_app import celery_app
@@ -387,14 +388,18 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                 keys = await _get_user_api_keys(user_id, book_id)
                 char_limit, max_group = await batch_limits(keys)
 
-                # Apartados sin contenido narrativo: no se gasta IA
-                for c in chaps:
-                    if len((c.raw_text or "").strip()) < 200 and c.summary_status != "done":
-                        c.summary_status = "skipped"
                 if force and self.request.retries == 0:  # tras una espera por cuota no se rehace lo ya hecho
                     for c in chaps:
                         if c.summary_status in ("done", "error"):
                             c.summary_status = "pending"
+                # Apartados sin contenido narrativo: no se gasta IA
+                for c in chaps:
+                    n = len((c.raw_text or "").strip())
+                    # Portadillas («CUARTA PARTE», «LIBRO II»…) con epígrafe: no hay nada que resumir
+                    portadilla = n < 1500 and re.match(r"^\s*(primera|segunda|tercera|cuarta|quinta|sexta|s[eé]ptima|octava|novena|d[eé]cima|parte|libro|part|book)\b",
+                                                       c.title or "", re.I) and not re.search(r"cap[ií]tulo", c.title or "", re.I)
+                    if (n < 200 or portadilla) and c.summary_status != "done":
+                        c.summary_status = "skipped"
                 await db.commit()
 
                 pending = [c for c in chaps if not _chapter_settled(c)]

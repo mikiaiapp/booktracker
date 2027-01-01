@@ -4,6 +4,11 @@
 
 ## [2.12.0] - 2027-01-01
 
+### 📖 Resúmenes
+- **Resumen narrativo en lugar de análisis crítico**: cada capítulo cuenta qué ocurre (en orden, con nombres, lugares y el giro final) para poder recordar la lectura; solo un «Apunte:» final de una o dos frases. Sin valoraciones de tono ni simbolismos. Tamaño según el capítulo (80-400 palabras) y 3-8 hechos clave.
+- Las portadillas de parte («CUARTA PARTE», «LIBRO II») ya no se resumen.
+- Nuevo: rehacer los resúmenes de un libro (`POST /api/analysis/{id}/resummarize`) o de todos (`/resummarize-all`, botón en Ajustes → IA).
+
 ### 📚 Autores
 - **Bibliografía sin duplicados**: una entrada por obra (nuevas ediciones, reediciones y traducciones se unen; ISBN-10/13 igualados; la IA solo agrupa y nunca une volúmenes distintos). Estado claro de cada obra (analizada, en análisis, sin analizar, fuera de la biblioteca) y resumen de totales.
 

@@ -478,18 +478,18 @@ def _norm_summary(obj) -> Optional[dict]:
 
 # ── Funciones de alto nivel ──────────────────────────────────────────────────
 
-_SUMMARY_SYSTEM = """Actúa como un experto crítico literario. Analiza con gran detalle y profundidad el capítulo.
-No te limites a un resumen superficial. Tu respuesta debe incluir:
-1. Análisis detallado de la trama y eventos clave.
-2. Evolución y psicología de los personajes presentes.
-3. Temas, simbolismos y subtexto literario del capítulo.
-4. Tono y atmósfera narrativa.
-
-Responde ESTRICTAMENTE con un JSON con las claves 'summary' (un texto largo y analítico) y 'key_events' (una lista de puntos críticos). Escribe en español."""
+_SUMMARY_SYSTEM = """Eres un lector atento que escribe el RESUMEN NARRATIVO de un capítulo para que, al releerlo meses después, el lector RECUERDE lo que leyó.
+Cuenta QUÉ OCURRE, en orden cronológico y en presente: quién aparece, dónde y cuándo sucede cada escena, qué hace y dice cada personaje, qué se descubre o se decide, y cómo termina el capítulo (el giro o el gancho con el que cierra). Usa nombres propios y datos concretos del texto (lugares, objetos, cifras, parentescos).
+REGLAS:
+- El resumen es narración de hechos, NO un comentario: prohibido valorar, interpretar simbolismos, describir el tono o la atmósfera, o hablar de «el autor» y «la obra». No empieces con «En este capítulo…» ni «El capítulo explora…»: empieza directamente por los hechos.
+- Usa SOLO lo que aparece en el texto; no inventes ni supongas. Si el texto es muy breve o es una portada, un epígrafe o la página de una parte, dilo en una frase y no rellenes.
+- Longitud según el capítulo: unas 80-150 palabras si es corto; 150-300 si es medio; hasta 400 si es largo y denso. Varios párrafos cortos si hay varias escenas.
+- Solo al final, si aporta algo, puedes añadir UNA o DOS frases de análisis en un último párrafo que empiece por «Apunte:» (p. ej. una pista que conviene recordar, un personaje que cambia). Nunca más que eso.
+Responde ESTRICTAMENTE con un JSON con las claves 'summary' (el resumen narrativo) y 'key_events' (lista de 3 a 8 hechos concretos, una frase cada uno, en orden). Escribe en español."""
 
 
 async def _summarize_piece(label, text, book, author, api_keys, user_id, book_id):
-    user = f"Capítulo: '{label}' del libro '{book}' de {author}.\n\nTexto para analizar:\n{text}"
+    user = f"Capítulo: '{label}' del libro '{book}' de {author}.\n\nTexto del capítulo (resúmelo contando lo que ocurre):\n{text}"
     for _ in range(2):
         raw, m = await _call_ai_with_retry(_SUMMARY_SYSTEM, user, 3000, api_keys=api_keys, user_id=user_id, book_id=book_id)
         res = _norm_summary(_parse_json(raw))
@@ -514,8 +514,8 @@ async def summarize_chapter(title, text, book, author, api_keys=None, user_id=No
         res, model = await _summarize_piece(f"{title} (parte {i}/{len(pieces)})", p, book, author, api_keys, user_id, book_id)
         partials.append(res)
     merged = "\n\n".join(f"[Parte {i}]\n{r['summary']}\nEventos: " + "; ".join(r["key_events"]) for i, r in enumerate(partials, 1))
-    user = (f"Capítulo '{title}' de '{book}' de {author}, analizado por partes. Fúndelas en UN solo análisis "
-            f"coherente del capítulo completo:\n\n{merged}")
+    user = (f"Capítulo '{title}' de '{book}' de {author}, analizado por partes. Fúndelas en UN solo resumen narrativo "
+            f"coherente del capítulo completo, contando lo que ocurre en orden cronológico (sin repetir ni comentar):\n\n{merged}")
     raw, m = await _call_ai_with_retry(_SUMMARY_SYSTEM, user, 3500, api_keys=api_keys, user_id=user_id, book_id=book_id)
     res = _norm_summary(_parse_json(raw))
     if not res:
@@ -537,7 +537,7 @@ async def summarize_chapters_batch(items: list, book, author, api_keys=None, use
     """
     parts = [f"### CAPÍTULO {i}: {t}\n{_compress_text(x, 12000)}" for i, (t, x) in enumerate(items, 1)]
     system = (_SUMMARY_SYSTEM.split("Responde ESTRICTAMENTE")[0] +
-              "\nRecibirás varios capítulos numerados. Responde ESTRICTAMENTE con un ARRAY JSON con un objeto por capítulo: "
+              "\nRecibirás varios capítulos numerados; resume cada uno por separado. Responde ESTRICTAMENTE con un ARRAY JSON con un objeto por capítulo: "
               '[{"n": 1, "summary": "...", "key_events": ["..."]}, …]. Escribe en español.')
     user = f"Libro '{book}' de {author}.\n\n" + "\n\n".join(parts)
     raw, m = await _call_ai_with_retry(system, user, min(1500 * len(items), 9000),

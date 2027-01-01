@@ -94,6 +94,7 @@ export default function APISettingsPage({ embedded = false }) {
   const [loading, setLoading] = useState(true)
   const [syncing, setSyncing] = useState(false)
   const [testing, setTesting] = useState({})
+  const [resumming, setResumming] = useState(false)
   const [available, setAvailable] = useState([])
   const [settings, setSettings] = useState({
     gemini_api_key: '',
@@ -442,6 +443,35 @@ export default function APISettingsPage({ embedded = false }) {
               </span>
             </div>
           </div>
+        </section>
+
+        <section>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
+            <Zap size={20} color="var(--gold)" />
+            <h3 style={{ margin: 0 }}>Resúmenes de capítulos</h3>
+          </div>
+          <p style={{ fontSize: '0.85rem', color: 'var(--mist)', margin: '0 0 1rem' }}>
+            Los resúmenes nuevos cuentan lo que ocurre en cada capítulo (para recordar la lectura), con un pequeño apunte final.
+            Puedes rehacer con este estilo los de todos tus libros: se encola un libro tras otro y usa tu clave de IA.
+          </p>
+          <button
+            className="luxury-test-btn"
+            disabled={resumming}
+            onClick={async () => {
+              if (!window.confirm('Se rehacerán los resúmenes de capítulos de todos tus libros (sustituyen a los actuales y consumen tu cuota de IA). ¿Continuar?')) return
+              setResumming(true)
+              try {
+                const { data } = await api.post('/analysis/resummarize-all')
+                toast.success(`${data.enqueued} libros en la cola de análisis`)
+              } catch (e) {
+                toast.error(e.response?.data?.detail || 'No se pudo encolar')
+              } finally {
+                setResumming(false)
+              }
+            }}
+          >
+            {resumming ? 'Encolando…' : 'Rehacer resúmenes de todos los libros'}
+          </button>
         </section>
       </div>
     </div>

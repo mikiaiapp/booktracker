@@ -231,6 +231,42 @@ async def trigger_podcast(
 
 # ── Reparación Global de Eventos Clave ───────────────────────
 
+@router.post("/{book_id}/resummarize")
+async def resummarize_book(
+    book_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Rehace los resúmenes de todos los capítulos de un libro (estilo narrativo actual)."""
+    book = (await db.execute(select(Book).where(Book.id == book_id))).scalar_one_or_none()
+    if not book:
+        raise HTTPException(404, "Book not found")
+    if getattr(book, "shared_by_user_id", None) is not None:
+        raise HTTPException(400, "Operación no permitida en libros compartidos")
+    from app.workers.queue_manager import enqueue as q_enqueue
+    q_enqueue(current_user.id, book_id, book.title, phases=["3"], force=True)
+    return {"status": "enqueued", "book_id": book_id}
+
+
+@router.post("/resummarize-all")
+async def resummarize_all(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Rehace los resúmenes de capítulos de TODOS los libros propios que ya tienen capítulos, uno tras otro en la cola."""
+    from app.workers.queue_manager import enqueue as q_enqueue
+    books = (await db.execute(select(Book))).scalars().all()
+    n = 0
+    for book in books:
+        if getattr(book, "shared_by_user_id", None) is not None or book.status in ("shell", "shell_error"):
+            continue
+        has = (await db.execute(select(Chapter.id).where(Chapter.book_id == book.id, Chapter.summary != None).limit(1))).first()
+        if has:
+            q_enqueue(current_user.id, book.id, book.title, phases=["3"], force=True)
+            n += 1
+    return {"status": "ok", "enqueued": n}
+
+
 @router.post("/repair-all-events")
 async def repair_all_events(
     current_user: User = Depends(get_current_user),

@@ -81,6 +81,9 @@ Cada libro pasa por las fases **en orden y no avanza sin terminar la anterior**.
 ### Bibliografía del autor sin duplicados
 `services/biblio_dedupe.py` deja **una entrada por obra**: (1) sin IA, clave de título normalizada (sin tildes, paréntesis, «nueva edición», «bolsillo»…) e ISBN compartido (ISBN-10 e ISBN-13 se igualan); (2) con IA, una llamada por ~80 títulos une traducciones y títulos distintos de la misma obra y propone el título canónico en castellano. Nunca une volúmenes con números distintos y, si la IA falla, queda el nivel 1. Cada entrada guarda `aliases` (otros títulos) e `isbns`, y con ellos se reconoce contra los libros de la biblioteca. Lo ya guardado se limpia en cada actualización del autor (F7 o ↻), y la pantalla Autores también lo oculta al mostrarlo. Cada obra se muestra con su estado: **✓ ANALIZADO** (verde), **⏳ EN ANÁLISIS**, **○ SIN ANALIZAR** (libro de la biblioteca) o **○ NO ANALIZADO · fuera de la biblioteca**, con un resumen de totales arriba.
 
+### Estilo de los resúmenes de capítulo
+El prompt (`_SUMMARY_SYSTEM` en `ai_analyzer.py`) pide un **resumen narrativo**: qué ocurre, en orden y en presente, con datos concretos del texto, sin valoraciones; longitud según el capítulo; un «Apunte:» final opcional; 3-8 hechos clave. Hasta la v2.11 el prompt pedía un análisis crítico (tono, simbolismos, psicología), por eso los resúmenes anteriores son de ese tipo. Las portadillas de parte (título «PARTE…»/«LIBRO…» con menos de 1.500 caracteres) se marcan `skipped`. Rehacerlos: botón en Ajustes → Inteligencia artificial o `POST /api/analysis/{id}/resummarize` (fase 3 con `force`; no toca personajes, ensayo ni podcast).
+
 ## 7. Escucha (lectura en voz alta)
 
 - **Qué se puede escuchar** (una sola cosa suena a la vez): **sinopsis**, **biografía del autor**, **cada capítulo** (título + resumen + eventos clave), **cada personaje** (ficha), **resumen global**, **mapa mental** (una frase por rama) y el **podcast**.
