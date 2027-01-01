@@ -1,0 +1,66 @@
+import asyncio
+import unittest
+
+from app.services import biblio_dedupe as bd
+
+
+class TituloYEdiciones(unittest.TestCase):
+    def test_clave_ignora_ediciones_tildes_y_articulos(self):
+        k = bd.title_key("El Médico")
+        for t in ["El médico (Nueva edición)", "Medico", "El Médico - Edición ilustrada", "EL MÉDICO [Bolsillo]"]:
+            self.assertEqual(bd.title_key(t), k, t)
+
+    def test_volumenes_distintos_no_se_unen(self):
+        out = bd.dedupe([{"title": "Crónicas 1"}, {"title": "Crónicas 2"}])
+        self.assertEqual(len(out), 2)
+
+    def test_dedupe_por_isbn_y_conserva_alias_e_isbns(self):
+        out = bd.dedupe([
+            {"title": "La sombra del viento", "isbn": "9780306406157", "year": 2001},
+            {"title": "Sombra del viento, La (Edición especial)", "isbn": "0306406152", "cover_url": "c"},
+            {"title": "The Shadow of the Wind", "isbn": "9780306406157", "year": 2004},
+        ])
+        self.assertEqual(len(out), 1)
+        e = out[0]
+        self.assertEqual(e["year"], 2001)
+        self.assertEqual(e["cover_url"], "c")
+        self.assertIn("The Shadow of the Wind", e["aliases"])
+        self.assertIn("9780306406157", e["isbns"])
+
+    def test_isbn10_e_isbn13_son_el_mismo(self):
+        self.assertEqual(bd._isbn13("0306406152"), "9780306406157")
+
+
+class ConIA(unittest.TestCase):
+    def _run(self, entries, respuesta, falla=False):
+        async def ai(system, user, max_tokens=0, api_keys=None):
+            if falla:
+                raise RuntimeError("cuota")
+            return respuesta, "m"
+        return asyncio.run(bd.cluster_with_ai(entries, "X", ai))
+
+    def test_une_traducciones(self):
+        es = [{"title": "The Shadow of the Wind"}, {"title": "La sombra del viento", "isbn": "9780306406157"}, {"title": "Otro libro"}]
+        # orden interno alfabético por clave: «otro libro», «shadow of the wind», «sombra del viento»
+        out = self._run(es, '{"grupos":[{"ids":[2,3],"titulo":"La sombra del viento"}]}')
+        self.assertEqual(sorted(e["title"] for e in out), ["La sombra del viento", "Otro libro"])
+        un = next(e for e in out if e["title"] == "La sombra del viento")
+        self.assertIn("The Shadow of the Wind", un["aliases"])
+
+    def test_no_une_volumenes_distintos(self):
+        es = [{"title": "Saga 1"}, {"title": "Saga 2"}]
+        out = self._run(es, '{"grupos":[{"ids":[1,2],"titulo":"Saga"}]}')
+        self.assertEqual(len(out), 2)
+
+    def test_si_la_ia_falla_se_queda_igual(self):
+        es = [{"title": "A libro"}, {"title": "B libro"}]
+        self.assertEqual(len(self._run(es, "", falla=True)), 2)
+
+    def test_respuesta_basura_o_ids_invalidos(self):
+        es = [{"title": "A libro"}, {"title": "B libro"}]
+        self.assertEqual(len(self._run(es, "no es json")), 2)
+        self.assertEqual(len(self._run(es, '{"grupos":[{"ids":[1,9],"titulo":"Z"}]}')), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

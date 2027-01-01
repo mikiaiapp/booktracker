@@ -647,3 +647,16 @@
   height: 1px;
   background: linear-gradient(to right, #ede6d6, transparent);
 }
+
+/* ── Estado de cada obra: analizada / en análisis / sin analizar / fuera de la biblioteca ─── */
+.biblio-summary { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1.25rem; }
+.biblio-chip { font-size: 0.78rem; font-weight: 600; padding: 0.25rem 0.7rem; border-radius: 999px; border: 1px solid transparent; }
+.biblio-chip.analizado { background: #e7f5ec; color: #1e7b45; border-color: #b6e2c5; }
+.biblio-chip.biblioteca { background: #eaf2fb; color: #2a6ab0; border-color: #c4daf2; }
+.biblio-chip.fuera { background: #f1f3f5; color: #6b7785; border-color: #dde2e7; }
+.status-pill { display: inline-block; align-self: flex-start; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.02em; padding: 0.15rem 0.5rem; border-radius: 999px; margin-top: 0.25rem; }
+.status-pill.analizado { background: #e7f5ec; color: #1e7b45; }
+.status-pill.procesando { background: #fdf0da; color: #b56b00; }
+.status-pill.sin-analizar { background: #eaf2fb; color: #2a6ab0; }
+.status-pill.fuera { background: #f1f3f5; color: #6b7785; }
+.ref-item.ref-analizado { border-left: 3px solid #2f9e5e; }

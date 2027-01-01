@@ -768,59 +768,20 @@ async def get_author_bibliography(author_name: str, api_keys: dict = None, on_st
         _fetch_ol(),
     )
 
-    # ── Deduplicación ─────────────────────────────────────────────────────────
-    # Dos índices: por ISBN (exacto) y por título normalizado
-    seen_isbn: dict[str, str] = {}        # isbn -> norm_title (para detectar colisiones)
-    seen_norm: dict[str, dict] = {}       # norm_title -> entry
+    # ── Deduplicación: una entrada por obra (ediciones, reediciones; las traducciones, con IA más abajo) ──
+    from app.services.biblio_dedupe import dedupe, cluster_with_ai, title_key, isbns_of
 
-    def _merge(entry: dict):
-        norm = _normalize_title(entry["title"])
-        isbn = entry.get("isbn")
+    def _rank(e):  # en igual obra, manda la edición en español, luego la que tiene ISBN y portada
+        return (e.get("lang") == "es", bool(e.get("isbn")), bool(e.get("cover_url")))
 
-        # Si el ISBN ya existe, apuntar al mismo norm_title
-        if isbn and isbn in seen_isbn:
-            norm = seen_isbn[isbn]
-        elif isbn:
-            seen_isbn[isbn] = norm
-
-        if norm not in seen_norm:
-            seen_norm[norm] = dict(entry)
-            if isbn:
-                seen_isbn[isbn] = norm
-        else:
-            ex = seen_norm[norm]
-            # Actualizar ISBN cruzado si faltaba
-            if isbn and not ex.get("isbn"):
-                ex["isbn"] = isbn
-                seen_isbn[isbn] = norm
-            # Preferir edición en español
-            if entry.get("lang") == "es" and ex.get("lang") != "es":
-                seen_norm[norm] = {**entry,
-                    "cover_url": entry.get("cover_url") or ex.get("cover_url"),
-                    "isbn": ex.get("isbn") or entry.get("isbn"),
-                    "synopsis": entry.get("synopsis") or ex.get("synopsis"),
-                }
-                return
-            # Completar huecos
-            if entry.get("cover_url") and not ex.get("cover_url"):
-                ex["cover_url"] = entry["cover_url"]
-            if entry.get("synopsis") and not ex.get("synopsis"):
-                ex["synopsis"] = entry["synopsis"]
-            # Año más antiguo = primera publicación
-            if entry.get("year") and (not ex.get("year") or entry["year"] < ex["year"]):
-                ex["year"] = entry["year"]
-
-    # Orden de prioridad: GB español > GB global > OL
-    for item in gb_es_items:
+    crudo = []
+    for item in gb_es_items + gb_all_items:
         entry = _extract_gb_entry(item)
         if entry:
-            _merge(entry)
-    for item in gb_all_items:
-        entry = _extract_gb_entry(item)
-        if entry:
-            _merge(entry)
-    for entry in ol_entries:
-        _merge(entry)
+            crudo.append(entry)
+    crudo.extend(ol_entries)
+    crudo.sort(key=_rank, reverse=True)
+    seen_norm = {title_key(e["title"]): e for e in dedupe(crudo)}
 
     print(f"Bibliografía '{author_name}': {len(seen_norm)} títulos únicos "
           f"(GB_es={len(gb_es_items)}, GB_all={len(gb_all_items)}, OL={len(ol_entries)})")
@@ -833,13 +794,13 @@ async def get_author_bibliography(author_name: str, api_keys: dict = None, on_st
     known = known or []
     known_keys = set()
     for k in known:
-        if k.get("isbn"):
-            known_keys.add("i:" + str(k["isbn"]))
-        known_keys.add("t:" + _normalize_title(k.get("title", "")))
+        known_keys |= {"i:" + i for i in isbns_of(k)}
+        for t in [k.get("title", "")] + list(k.get("aliases") or []):
+            known_keys.add("t:" + title_key(t))
     if known:
         nuevos = [e for e in entries
-                  if not (e.get("isbn") and "i:" + str(e["isbn"]) in known_keys)
-                  and "t:" + _normalize_title(e["title"]) not in known_keys]
+                  if not ({"i:" + i for i in isbns_of(e)} & known_keys)
+                  and "t:" + title_key(e["title"]) not in known_keys]
         print(f"Bibliografía '{author_name}': {len(known)} ya conocidos, {len(nuevos)} nuevos")
         entries = nuevos
 
@@ -883,6 +844,14 @@ async def get_author_bibliography(author_name: str, api_keys: dict = None, on_st
     result.extend(others)
 
     result.extend(dict(k) for k in known)
+
+    # Unir traducciones y ediciones que se colaron (también en lo ya guardado de otros análisis)
+    result = dedupe(result)
+    try:
+        from app.services.ai_analyzer import _call_ai as _ai
+        result = await cluster_with_ai(result, author_name, _ai, api_keys=api_keys, on_step=on_step)
+    except Exception as e:
+        print(f"Bibliografía: no se pudieron unir traducciones ({e})")
 
     # Limpiar campo interno y ordenar por año desc (más moderno primero)
     for e in result:

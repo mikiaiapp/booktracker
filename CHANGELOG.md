@@ -4,6 +4,9 @@
 
 ## [2.12.0] - 2027-01-01
 
+### 📚 Autores
+- **Bibliografía sin duplicados**: una entrada por obra (nuevas ediciones, reediciones y traducciones se unen; ISBN-10/13 igualados; la IA solo agrupa y nunca une volúmenes distintos). Estado claro de cada obra (analizada, en análisis, sin analizar, fuera de la biblioteca) y resumen de totales.
+
 ### 🔊 Voz
 - **Voces de Gemini** (16, gratis con tu clave dentro de los límites de Google) además de las de OpenAI; selector de voz y velocidad en Ajustes; muestras bajo demanda; podcast multi-voz; aviso claro si se agota la cuota. Dependencia nueva: `lameenc`.
 

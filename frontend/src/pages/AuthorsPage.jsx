@@ -195,36 +195,74 @@ export default function AuthorsPage() {
     }
   }
 
-  // Normalización de título para comparación en frontend (espejo del backend)
+  // Clave de título para comparar: sin tildes, sin «edición…», sin paréntesis ni artículos (espejo del backend)
   const normTitle = (t) => {
     if (!t) return ''
     let s = t.toLowerCase().trim()
-    s = s.split(':')[0].split(' / ')[0]
-    s = s.replace(/\s*\([^)]*\)/g, '')
-    s = s.replace(/\b(novela|roman|novel|libro)\b/gi, '')
-    s = s.replace(/^(el|la|los|las|un|una|the|a|an|le|les|der|die|das)\s+/, '')
+    s = s.split(' / ')[0].replace(/\s[-–—]\s.*$/, '')
+    s = s.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+    s = s.replace(/\b(nueva|nuevo|segunda|tercera|primera|edici[oó]n|ilustrad[ao]|bolsillo|especial|aniversario|revisad[ao]|ampliad[ao]|definitiv[ao]|edition|pocket)\b.*$/i, '')
+    s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    s = s.replace(/[^a-z0-9 ]+/g, ' ')
+    s = s.replace(/\b(novela|roman|novel|libro)\b/g, '')
+    s = s.trim().replace(/^(el|la|los|las|un|una|the|a|an|le|les|l|der|die|das|il|els)\s+(?=\S)/, '')
     return s.replace(/\s+/g, ' ').trim()
   }
 
-  // Extrae los primeros 9 dígitos del ISBN (base de obra independiente de edición)
-  const isbnBase = (isbn) => {
-    if (!isbn) return ''
-    const digits = isbn.replace(/\D/g, '')
-    return digits.length >= 9 ? digits.slice(0, 9) : digits
+  // ISBN normalizado a 13 dígitos (los ISBN-10 se convierten) para comparar la misma edición sin falsos positivos
+  const isbn13 = (isbn) => {
+    const d = String(isbn || '').replace(/[^0-9Xx]/g, '').toUpperCase()
+    if (d.length === 13) return d
+    if (d.length === 10 && /^\d{9}[\dX]$/.test(d)) {
+      const core = '978' + d.slice(0, 9)
+      const sum = [...core].reduce((a, c, i) => a + Number(c) * (i % 2 === 0 ? 1 : 3), 0)
+      return core + String((10 - (sum % 10)) % 10)
+    }
+    return ''
   }
 
-  // Comprueba si un item de bibliografía ya está en la app (por ISBN exacto, ISBN base o título)
+  // Todos los títulos e ISBN con los que se conoce una obra de la bibliografía
+  const itemTitles = (item) => typeof item === 'string' ? [item] : [item.title, ...(item.aliases || [])]
+  const itemIsbns = (item) => typeof item === 'string' ? [] : [item.isbn, ...(item.isbns || [])].map(isbn13).filter(Boolean)
+
+  // Comprueba si una obra de la bibliografía ya está en la app (por ISBN, título o sus alias/traducciones)
   const isAlreadyInApp = (item, books) => {
-    const title = typeof item === 'string' ? item : item.title
-    const isbn = typeof item === 'string' ? null : item.isbn
-    if (!title && !isbn) return false
+    const isbns = new Set(itemIsbns(item))
+    const titles = new Set(itemTitles(item).map(normTitle).filter(Boolean))
     return books.some(b => {
-      if (isbn && b.isbn && b.isbn === isbn) return true
-      if (isbn && b.isbn && isbnBase(b.isbn) === isbnBase(isbn) && isbnBase(isbn)) return true
-      const nt = normTitle(title)
+      const bi = isbn13(b.isbn)
+      if (bi && isbns.has(bi)) return true
       const bt = normTitle(b.title || '')
-      return nt && bt && nt === bt
+      return bt && titles.has(bt)
     })
+  }
+
+  // Bibliografía sin duplicados (también la ya guardada antes): una entrada por obra
+  const uniqueBiblio = (list) => {
+    const out = []
+    const byKey = new Map()
+    const byIsbn = new Map()
+    for (const raw of list || []) {
+      const item = typeof raw === 'string' ? { title: raw } : raw
+      if (!item?.title || !item.title.trim()) continue
+      const keys = itemTitles(item).map(normTitle).filter(Boolean)
+      const isbns = itemIsbns(item)
+      const hit = keys.map(k => byKey.get(k)).find(Boolean) || isbns.map(i => byIsbn.get(i)).find(Boolean)
+      if (hit) {
+        if (!hit.cover_url && item.cover_url) hit.cover_url = item.cover_url
+        if (item.year && (!hit.year || item.year < hit.year)) hit.year = item.year
+        keys.forEach(k => byKey.set(k, hit))
+        isbns.forEach(i => byIsbn.set(i, hit))
+        hit.aliases = [...new Set([...(hit.aliases || []), ...itemTitles(item)])].filter(t => t !== hit.title)
+        hit.isbns = [...new Set([...(hit.isbns || []), ...isbns])]
+        continue
+      }
+      const copy = { ...item }
+      out.push(copy)
+      keys.forEach(k => byKey.set(k, copy))
+      isbns.forEach(i => byIsbn.set(i, copy))
+    }
+    return out
   }
 
   const handleAddShell = async (item, authorName) => {
@@ -469,6 +507,19 @@ export default function AuthorsPage() {
                   </div>
                 </div>
 
+                {(() => {
+                  const mine = selected.books || []
+                  const done = mine.filter(b => b.status === 'complete' || b.phase3_done).length
+                  const fuera = uniqueBiblio(selected.bibliography).filter(i => !isAlreadyInApp(i, mine)).length
+                  return (
+                    <div className="biblio-summary">
+                      <span className="biblio-chip analizado">✓ {done} analizado{done === 1 ? '' : 's'}</span>
+                      <span className="biblio-chip biblioteca">● {mine.length - done} en mi biblioteca sin analizar</span>
+                      <span className="biblio-chip fuera">○ {fuera} fuera de la biblioteca</span>
+                    </div>
+                  )
+                })()}
+
                 {/* --- SECCIÓN 1: MIS LIBROS (Analizados o en proceso) --- */}
                 {selected.books.filter(b => {
                   const isAnalyzed = b.status === 'complete' || b.phase3_done
@@ -496,7 +547,7 @@ export default function AuthorsPage() {
                             <Link
                               key={book.id}
                               to={`/book/${book.id}`}
-                              className="ref-item"
+                              className={`ref-item ${isAnalyzed ? "ref-analizado" : ""}`}
                               style={{ textDecoration: 'none', position: 'relative' }}
                             >
                               <div className="ref-cover">
@@ -512,10 +563,9 @@ export default function AuthorsPage() {
                               <div className="ref-info">
                                 <h4 className="ref-title">{book.title}</h4>
                                 {book.year && <span className="ref-year">{book.year}</span>}
-                                {isAnalyzed && <span className="ref-badge" style={{ fontSize: '0.72rem', color: 'var(--gold)', fontWeight: '600' }}>✦ ANALIZADO</span>}
-                                {isProcessing && <span className="ref-badge" style={{ fontSize: '0.72rem', color: '#f39c12' }}>PROCESANDO…</span>}
-                                {isShell && <span className="ref-badge" style={{ fontSize: '0.72rem', color: 'var(--mist)' }}>SOLO FICHA</span>}
-                                {!isShell && !isAnalyzed && !isProcessing && <span className="ref-badge" style={{ fontSize: '0.72rem', color: '#3498db' }}>SIN ANALIZAR</span>}
+                                {isAnalyzed && <span className="status-pill analizado">✓ ANALIZADO</span>}
+                                {!isAnalyzed && isProcessing && <span className="status-pill procesando">⏳ EN ANÁLISIS</span>}
+                                {!isAnalyzed && !isProcessing && <span className="status-pill sin-analizar">{isShell ? '○ SIN ANALIZAR · solo ficha' : '○ SIN ANALIZAR · sin archivo procesado'}</span>}
                               </div>
                               <div style={{ position: 'absolute', top: '0.5rem', right: '0.5rem', display: 'flex', gap: '4px' }}>
                                 <button
@@ -544,7 +594,7 @@ export default function AuthorsPage() {
                 )}
 
                 {/* --- SECCIÓN 2: OTRAS OBRAS (Bibliografía externa) --- */}
-                {biblioFilter !== 'analyzed' && (selected.bibliography || []).filter(item => {
+                {biblioFilter !== 'analyzed' && uniqueBiblio(selected.bibliography).filter(item => {
                   const title = typeof item === 'string' ? item : item.title
                   if (!title || title.trim() === '') return false
                   return !isAlreadyInApp(item, selected.books)
@@ -552,7 +602,7 @@ export default function AuthorsPage() {
                   <div className="biblio-subcategory" style={{ marginTop: '2.5rem' }}>
                     <h4>Otras obras del autor</h4>
                     <div className="refs-grid">
-                      {(selected.bibliography || [])
+                      {uniqueBiblio(selected.bibliography)
                         .filter(item => {
                           const title = typeof item === 'string' ? item : item.title
                           if (!title || title.trim() === '') return false
@@ -581,7 +631,7 @@ export default function AuthorsPage() {
                               <div className="ref-info">
                                 <h4 className="ref-title">{title}</h4>
                                 {year && <span className="ref-year">{year}</span>}
-                                <span className="ref-badge" style={{ fontSize: '0.72rem', color: '#94a3b8' }}>FUERA DE BIBLIOTECA</span>
+                                <span className="status-pill fuera">○ NO ANALIZADO · fuera de la biblioteca</span>
                               </div>
                               <button
                                 className="ref-add-btn"

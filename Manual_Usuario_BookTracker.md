@@ -113,7 +113,7 @@ Casi todo se puede escuchar en voz alta (hace falta clave de Gemini —voces gra
 ---
 
 ## 8. Autores y amigos
-*   **Autores:** biografía, bibliografía con carátulas y sinopsis (puedes **añadir** un libro a tu biblioteca), y herramientas para **fusionar** autores o quitar duplicados.
+*   **Autores:** biografía, bibliografía **sin duplicados** (una sola entrada por obra aunque haya nuevas ediciones o traducciones) con carátulas y sinopsis, y cada obra marcada como **analizada**, **en análisis**, **sin analizar** o **fuera de tu biblioteca** (puedes **añadir** un libro a tu biblioteca), y herramientas para **fusionar** autores o quitar duplicados.
 *   **Amigos:** busca usuarios, invítalos y **comparte** libros. Los compartidos aparecen en la Biblioteca como *Compartido* (solo lectura); si quien escucha no tiene clave de OpenAI, el audio usa la del propietario.
 
 ---
