@@ -271,6 +271,7 @@ async def list_books(
             select(Chapter.book_id, func.count(Chapter.id))
             .where(
                 Chapter.book_id.in_(real_book_ids),
+                func.length(func.coalesce(Chapter.raw_text, "")) >= 200,   # lo que no tiene texto (portadas, «info.xhtml») no se resume
                 or_(
                     Chapter.summary_status == "error",
                     and_(

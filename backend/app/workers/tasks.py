@@ -85,7 +85,7 @@ async def _finalize_book_status(db, book):
 
     chaps = (await db.execute(select(Chapter).where(Chapter.book_id == book.id))).scalars().all()
     f2 = len(chaps) > 0
-    failed = [c for c in chaps if c.summary_status == "error"]
+    failed = [c for c in chaps if c.summary_status == "error" and len((c.raw_text or "").strip()) >= 200]
     f3 = f2 and not failed and all(_chapter_settled(c) for c in chaps)   # un capítulo fallado NO da la fase por buena
 
     n_chars = (await db.execute(select(func.count()).select_from(Character).where(Character.book_id == book.id))).scalar() or 0

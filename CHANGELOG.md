@@ -9,6 +9,7 @@
 
 ### 🧭 Estado real de un libro
 - **Un libro con capítulos sin resumir ya no sale «Analizado»**: la biblioteca calcula la fase de resúmenes con los capítulos reales (antes bastaba con que hubiera capítulos). Sale «A medias», y mientras esté en la cola, **«En curso…»** o **«⏸ En pausa · cuota»** si espera a recuperar la cuota de IA.
+- Los apartados sin texto (portadas, «info.xhtml», menos de 200 caracteres) no cuentan como capítulo por resumir, ni en la biblioteca ni al cerrar la fase 3 («The Monk Who Sold His Ferrari» salía «A medias» por uno).
 - **Resumen detallado sin «hechos clave»** (están en la vista Breve): resumen narrativo y, al final, un **«Apunte»** de análisis ligero de 2-3 frases en un recuadro. El audio tampoco lee ya los hechos clave.
 
 ### 📚 Bibliografía (segunda pasada)
