@@ -1,9 +1,10 @@
+import { useNowPlayingBookId } from '../utils/nowPlaying'
 import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import toast from 'react-hot-toast'
 import { booksAPI, queueAPI } from '../utils/api'
-import { BookOpen, Star, Search, Layers, X, Pause, Play, Trash2, ChevronDown, RefreshCw } from 'lucide-react'
+import { BookOpen, Star, Search, Layers, X, Pause, Play, Trash2, ChevronDown, RefreshCw, Volume2 } from 'lucide-react'
 import BookCover, { coverSrc } from '../components/BookCover'
 import CoverPicker from '../components/CoverPicker'
 import PhaseDots from '../components/PhaseDots'
@@ -327,6 +328,7 @@ export default function LibraryPage() {
   const [filter, setFilter]             = useState('all')
   const [coverPickerBook, setCoverPickerBook] = useState(null)
   const [coverKeys, setCoverKeys]       = useState({}) // { [bookId]: timestamp } para forzar re-render de portada
+  const nowPlayingId = useNowPlayingBookId()   // libro que está sonando (lecturas o podcast)
   const [queueOpen, setQueueOpen]       = useState(false)
   const [analysisFilter, setAnalysisFilter] = useState('all')
   const [queueState, setQueueState]     = useState(null)
@@ -543,6 +545,9 @@ export default function LibraryPage() {
                     alt={book.title}
                     fill
                   />
+                  {String(nowPlayingId) === String(book.id) && (
+                    <span className="cover-sound" title="Sonando ahora"><Volume2 size={16} /></span>
+                  )}
                   <button
                     className="cover-change-btn"
                     onClick={e => { e.preventDefault(); setCoverPickerBook(book) }}

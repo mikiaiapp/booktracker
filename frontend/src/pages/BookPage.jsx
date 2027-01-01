@@ -7,6 +7,7 @@ import {
   Play, Pause, Square, ChevronDown, ChevronUp, Loader, CheckCircle,
   ArrowLeft, Edit3, Trash2, AlertCircle, Volume2, VolumeX, PlayCircle, FileText, RefreshCw, X, MessageSquare, Download, Share2, GitBranch, Layout
 } from 'lucide-react'
+import { hostAudio } from '../utils/audioHost'
 import ReadText from '../components/ReadText'
 import { setReadProgress, clearReadProgress, chapterSpoken } from '../utils/readAlong'
 import { booksAPI, analysisAPI, chapterAPI, characterAPI, uploadToShell, reanalyzeCharacters, queueAPI, socialAPI } from '../utils/api'
@@ -24,19 +25,6 @@ import './BookPage.css'
 const SILENCE_URL = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA'
 
 // Lecturas que comparten el estado «info» (un solo audio a la vez)
-// Elementos <audio> únicos y persistentes (uno para las lecturas y otro para el podcast)
-const _hostAudio = {}
-function hostAudio(kind) {
-  if (!_hostAudio[kind]) {
-    const a = document.createElement('audio')
-    a.preload = 'metadata'
-    a.style.display = 'none'
-    document.body.appendChild(a)
-    _hostAudio[kind] = a
-  }
-  return _hostAudio[kind]
-}
-
 const INFO_TYPES = ['synopsis', 'author', 'global_summary', 'mindmap']
 // Orden de lectura continua entre apartados
 const READ_SEQUENCE = ['synopsis', 'author', 'chapter', 'character', 'global_summary', 'mindmap']

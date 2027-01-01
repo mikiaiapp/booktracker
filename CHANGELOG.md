@@ -4,6 +4,9 @@
 
 ## [2.12.0] - 2027-01-01
 
+### 🔈 Qué libro suena
+- **Altavoz intermitente sobre la portada** del libro que está sonando (lecturas o podcast) en la biblioteca, incluso si estás en otra pantalla (`utils/nowPlaying.js`, `utils/audioHost.js`).
+
 ### 🧭 Estado real de un libro
 - **Un libro con capítulos sin resumir ya no sale «Analizado»**: la biblioteca calcula la fase de resúmenes con los capítulos reales (antes bastaba con que hubiera capítulos). Sale «A medias», y mientras esté en la cola, **«En curso…»** o **«⏸ En pausa · cuota»** si espera a recuperar la cuota de IA.
 - **Resumen detallado sin «hechos clave»** (están en la vista Breve): resumen narrativo y, al final, un **«Apunte»** de análisis ligero de 2-3 frases en un recuadro. El audio tampoco lee ya los hechos clave.
