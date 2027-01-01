@@ -128,7 +128,7 @@ async def shortcut_upload(
         result = await _shortcut_register(data, authorization, global_db)
     except HTTPException as e:
         return JSONResponse({"detail": e.detail, "mensaje": e.detail}, status_code=e.status_code)
-    return {**result, "mensaje": "Libro añadido a BookTracker ✅"}
+    return {**result, "mensaje": "Libro subido ✅"}
 
 
 async def _shortcut_register(data: ShortcutUpload, authorization: str, global_db: AsyncSession):
