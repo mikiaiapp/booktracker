@@ -78,7 +78,7 @@ def _chapter_settled(c) -> bool:
 
 async def _finalize_book_status(db, book):
     """Evalúa qué fases están realmente hechas según los datos y actualiza el estado del libro."""
-    f1 = bool(book.title)  # el autor puede ser desconocido
+    f1 = bool(book.title) and len(book.synopsis or "") >= 150  # ficha completa: título y sinopsis (el autor puede ser desconocido)
 
     chaps = (await db.execute(select(Chapter).where(Chapter.book_id == book.id))).scalars().all()
     f2 = len(chaps) > 0
@@ -153,11 +153,13 @@ async def _dispatch_next(db, user_id, book_id, force=False):
         return
 
     print(f"[WORKER] Análisis finalizado con éxito para {book_id}")
-    if book.author:
-        fetch_author_extras_task.delay(user_id, book_id)  # lo más lento y menos importante, al final
     if book.error_msg and "no se pudieron resumir" not in book.error_msg:
         book.error_msg = None
         await db.commit()
+    if book.author and bump(user_id, book_id, "phase7") == 1:
+        # Complemento visible en la cola (el libro sigue «procesando» hasta terminar): biografía y bibliografía
+        process_book_phase7.delay(user_id, book_id)
+        return
     on_done(user_id, book_id)
 
 
@@ -191,13 +193,16 @@ async def _get_summaries_text(db, book_id):
     return "\n\n".join([f"[{c.title}]\n{c.summary}" for c in res.scalars().all() if c.summary])
 
 
-async def _ensure_synopsis(db, book, keys, user_id, book_id):
-    """Si la ficha sigue sin sinopsis (libro que la IA no conoce), se redacta con el texto del propio libro."""
-    if book.synopsis and len(book.synopsis) >= 200:
+async def _ensure_synopsis(db, book, keys, user_id, book_id, strict: bool = False):
+    """
+    Deja la ficha con sinopsis: 1) la del editor en tiendas online; 2) si no, se redacta con el texto del libro
+    (resúmenes de los primeros capítulos o, si aún no hay, el texto del propio archivo).
+    `strict`: es la fase 1; un fallo de la IA no se traga (la fase espera la cuota o falla de forma visible).
+    """
+    if book.synopsis and len(book.synopsis) >= 150:
         return
     from app.workers.queue_manager import update_progress, bump
     try:
-        # 1) La del editor, de las tiendas online (si no se encontró en la fase 1 o el libro ya estaba identificado)
         from app.services.book_web import search_web_sources
         web = {}
         if bump(user_id, book_id, "syn_web") <= 1:  # una sola vez por análisis: las tiendas limitan las consultas
@@ -212,33 +217,42 @@ async def _ensure_synopsis(db, book, keys, user_id, book_id):
     except Exception as e:
         print(f"[WORKER] Sinopsis en tiendas online: {e}")
     try:
-        # 2) Si no aparece, se redacta con el propio libro: resúmenes de los primeros capítulos si ya hay
-        #    (3 o más) y, si no, con el texto de los primeros capítulos (no hace falta esperar al análisis)
         chaps = (await db.execute(select(Chapter).where(Chapter.book_id == book_id).order_by(Chapter.order).limit(12))).scalars().all()
         done = [c for c in chaps if c.summary_status == "done" and c.summary]
         if len(done) >= 3:
             text = "\n\n".join(f"[{c.title}]\n{c.summary}" for c in done)
         else:
+            pieces = [(c.title, c.raw_text or "") for c in chaps]
+            if not pieces and book.file_path:  # fase 1: todavía no hay capítulos, se lee el archivo
+                from app.services.book_parser import parse_book_structure
+                update_progress(user_id, book_id, None, None, "", detail="Leyendo el principio del libro para redactar la sinopsis…")
+                struct = await parse_book_structure(book.file_path, book.file_type)
+                pieces = [(c["title"], c.get("text", "")) for c in struct.get("chapters", [])[:12]]
             parts_, total_ = [], 0
-            for c in chaps:
-                body = (c.raw_text or "").strip()
+            for title_, body in pieces:
+                body = body.strip()
                 if len(body) < 500:
                     continue
-                piece = body[:4000]
-                parts_.append(f"[{c.title}]\n{piece}")
-                total_ += len(piece)
+                parts_.append(f"[{title_}]\n{body[:4000]}")
+                total_ += min(len(body), 4000)
                 if total_ >= 12000:
                     break
             text = "\n\n".join(parts_)
         if not text:
+            if strict:
+                raise AIError("No se encontró texto del libro para redactar la sinopsis")
             return
-        update_progress(user_id, book_id, None, None, "", detail="Redactando la sinopsis con los primeros capítulos…")
+        update_progress(user_id, book_id, None, None, "", detail="Redactando la sinopsis con el principio del libro…")
         syn, _m = await generate_synopsis(book.title, book.author or "autor desconocido", text,
                                           api_keys=keys, user_id=user_id, book_id=book_id)
         if syn and len(syn) > 150:
             book.synopsis = syn
             await db.commit()
-    except Exception as e:  # opcional: nunca debe parar el análisis
+        elif strict:
+            raise AIError("La IA no devolvió una sinopsis válida")
+    except Exception as e:
+        if strict:
+            raise
         print(f"[WORKER] Sinopsis a partir del texto: {e}")
 
 
@@ -283,6 +297,9 @@ def process_book_phase1(self, user_id: str, book_id: str, chain: bool = True, fo
                                            api_keys=keys, on_stage=save_stage,
                                            on_step=lambda m: update_progress(user_id, book_id, None, None, "", detail=m))
                 _apply_meta(book, meta)
+                await db.commit()
+                # La fase 1 no termina sin sinopsis: tiendas online o, si no, el propio libro
+                await _ensure_synopsis(db, book, keys, user_id, book_id, strict=True)
                 book.phase1_done = True
                 book.status = "identified"
                 await db.commit()
@@ -704,45 +721,68 @@ def process_book_phase6(self, user_id: str, book_id: str, force: bool = False):
 
 # --- MANTENIMIENTO Y OTROS ---
 
-@celery_app.task(name="fetch_author_extras_task")
-def fetch_author_extras_task(user_id: str, book_id: str):
+# FASE 7 (complemento): BIOGRAFÍA Y BIBLIOGRAFÍA DEL AUTOR
+@celery_app.task(name="process_book_phase7", bind=True)
+def process_book_phase7(self, user_id: str, book_id: str):
     """
-    Biografía y bibliografía del autor en segundo plano, cuando el análisis del libro ya ha terminado.
+    Se ejecuta cuando las 6 fases ya están completas y el libro sigue en la cola (se ve en el panel).
     Si el autor ya existe en la biblioteca, su biografía NO se rehace (se reutiliza) y solo se actualiza la
-    bibliografía, añadiendo lo nuevo sobre lo que ya había.
+    bibliografía, añadiendo lo nuevo sobre lo que ya había. Es un complemento: si falla, el libro sigue completo.
     """
-    async def _fb():
+    from app.workers.queue_manager import update_progress, on_done
+
+    async def _p7():
         async for db in get_user_db(user_id):
-            book = (await db.execute(select(Book).where(Book.id == book_id))).scalar_one_or_none()
-            if not book or not book.author:
-                return
-            keys = await _get_user_api_keys(user_id)
-            from app.services.book_identifier import get_author_bio_rich, get_author_bibliography
-            same = (await db.execute(select(Book).where(func.lower(Book.author) == book.author.lower()))).scalars().all()
-            known_bio = next((b.author_bio for b in same if b.author_bio), None)
-            known_bib = max((b.author_bibliography for b in same if b.author_bibliography), key=len, default=None)
-
-            bio = known_bio
-            if not bio:
-                try:
-                    bio = await get_author_bio_rich(book.author, api_keys=keys)
-                except Exception as e:
-                    print(f"[WORKER] Biografía de {book.author}: {e}")
-            for b in same:
-                if bio and not b.author_bio:
-                    b.author_bio = bio
-            await db.commit()
-
             try:
-                biblio = await get_author_bibliography(book.author, api_keys=keys, known=known_bib)
-            except Exception as e:
-                print(f"[WORKER] Bibliografía de {book.author}: {e}")
-                return
-            if biblio:
+                book = (await db.execute(select(Book).where(Book.id == book_id))).scalar_one_or_none()
+                if not book or not book.author:
+                    return
+                keys = await _get_user_api_keys(user_id, book_id)
+                from app.services.book_identifier import get_author_bio_rich, get_author_bibliography
+                same = (await db.execute(select(Book).where(func.lower(Book.author) == book.author.lower()))).scalars().all()
+                known_bio = next((b.author_bio for b in same if b.author_bio), None)
+                known_bib = max((b.author_bibliography for b in same if b.author_bibliography), key=len, default=None)
+
+                bio = known_bio
+                if bio:
+                    update_progress(user_id, book_id, "phase7", 20, "F7: Autor ya en la biblioteca: biografía reutilizada")
+                else:
+                    update_progress(user_id, book_id, "phase7", 15, "F7: Biografía del autor", model="Buscando IA...",
+                                    detail="Wikipedia (es/en) y redacción con la IA…")
+                    try:
+                        bio = await get_author_bio_rich(book.author, api_keys=keys)
+                    except Exception as e:
+                        print(f"[WORKER] Biografía de {book.author}: {e}")
                 for b in same:
-                    b.author_bibliography = biblio
+                    if bio and not b.author_bio:
+                        b.author_bio = bio
                 await db.commit()
-    return run_async(_fb())
+
+                update_progress(user_id, book_id, "phase7", 50,
+                                "F7: Actualizando la bibliografía del autor" if known_bib else "F7: Bibliografía del autor",
+                                detail="Google Books y Open Library…")
+                try:
+                    biblio = await get_author_bibliography(
+                        book.author, api_keys=keys, known=known_bib,
+                        on_step=lambda m: update_progress(user_id, book_id, "phase7", None, "", detail=m))
+                except Exception as e:
+                    print(f"[WORKER] Bibliografía de {book.author}: {e}")
+                    biblio = None
+                if biblio:
+                    for b in same:
+                        b.author_bibliography = biblio
+                    await db.commit()
+                update_progress(user_id, book_id, "phase7", 100, "F7: Autor completado")
+            except Exception as e:  # complemento: nunca estropea un libro ya completo
+                print(f"[WORKER] F7 (autor): {e}")
+            finally:
+                on_done(user_id, book_id)
+
+    try:
+        return run_async(_p7())
+    except Exception as e:
+        print(f"[WORKER] F7 (autor): {e}")
+        on_done(user_id, book_id)
 
 
 @celery_app.task(name="resume_book_task")

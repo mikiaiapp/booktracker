@@ -27,12 +27,13 @@ const STATUS_LABELS = {
 const PHASE_LABELS = {
   queued:   'En cola',
   starting: 'Iniciando…',
-  phase1:   'Ficha y autor',
+  phase1:   'Ficha del libro',
   phase2:   'Capítulos',
-  phase3:   'Personajes',
-  phase4:   'Resumen global',
-  phase5:   'Mapa mental',
+  phase3:   'Resúmenes',
+  phase4:   'Personajes',
+  phase5:   'Ensayo y mapa mental',
   phase6:   'Podcast',
+  phase7:   'Autor',
   phase3b:  'Análisis final', // legacy
   podcast:  'Podcast',
 }
