@@ -1,4 +1,5 @@
 import asyncio
+import time
 import re
 import os
 from sqlalchemy import select, delete, func, or_
@@ -84,8 +85,8 @@ async def _finalize_book_status(db, book):
 
     chaps = (await db.execute(select(Chapter).where(Chapter.book_id == book.id))).scalars().all()
     f2 = len(chaps) > 0
-    f3 = f2 and all(_chapter_settled(c) for c in chaps)
     failed = [c for c in chaps if c.summary_status == "error"]
+    f3 = f2 and not failed and all(_chapter_settled(c) for c in chaps)   # un capítulo fallado NO da la fase por buena
 
     n_chars = (await db.execute(select(func.count()).select_from(Character).where(Character.book_id == book.id))).scalar() or 0
     f4 = n_chars > 0
@@ -177,6 +178,8 @@ def run_async(coro):
 def _run_phase(task, phase: str, user_id: str, book_id: str, coro_fn):
     """Ejecuta una fase; si la IA está sin cuota, reprograma la tarea para cuando se reinicie."""
     from app.workers.queue_manager import update_progress
+    if task.request.retries > 0:
+        update_progress(user_id, book_id, phase, None, "IA disponible de nuevo: se retoma el análisis", model="Reanudando")
     try:
         return run_async(coro_fn())
     except QuotaRetry as qr:
@@ -482,6 +485,7 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                                 model="Buscando IA...")
                 syn_tried = False
                 last_model = None
+                unanswered = 0
                 try:
                     for fut in asyncio.as_completed(tasks_):
                         if _check_revocation(user_id, book_id):
@@ -495,7 +499,14 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                                 store(ch, res)
                                 last_model = model_used
                             else:
-                                ch.summary_status = "error"
+                                # Sin respuesta de ningún modelo: el capítulo sigue pendiente y la fase se pausa y se reintenta;
+                                # solo tras 3 rondas fallidas se da por fallado de forma definitiva
+                                from app.workers.queue_manager import bump
+                                if bump(user_id, book_id, f"chfail:{ch.id}") >= 3:
+                                    ch.summary_status = "error"
+                                else:
+                                    ch.summary_status = "pending"
+                                    unanswered += 1
                             settled += 1
                         await db.commit()
                         update_progress(user_id, book_id, "phase3", int(settled / max(total, 1) * 100),
@@ -513,6 +524,10 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                     raise
 
                 await _ensure_synopsis(db, book, keys, user_id, book_id)
+                await db.commit()
+                if unanswered:
+                    raise QuotaRetry(f"Sin respuesta de la IA en {unanswered} capítulos: fase en pausa, reintento a las "
+                                     f"{time.strftime('%H:%M', time.localtime(time.time() + 900))}", 900)
                 await _finalize_book_status(db, book)
                 if chain:
                     await _dispatch_next(db, user_id, book_id)
@@ -520,6 +535,8 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                     on_done(user_id, book_id)
             except AIQuotaError as qe:
                 raise QuotaRetry(str(qe), qe.wait_seconds)
+            except QuotaRetry:
+                raise
             except Exception as e:
                 await _fail(db, user_id, book_id, "phase3", e)
 
@@ -770,7 +787,7 @@ def process_book_phase7(self, user_id: str, book_id: str):
                                 detail="Google Books y Open Library…")
                 try:
                     biblio = await get_author_bibliography(
-                        book.author, api_keys=keys, known=known_bib,
+                        book.author, api_keys=keys, known=known_bib, library=[b.title for b in same],
                         on_step=lambda m: update_progress(user_id, book_id, "phase7", None, "", detail=m))
                 except Exception as e:
                     print(f"[WORKER] Bibliografía de {book.author}: {e}")
@@ -856,6 +873,18 @@ def reidentify_author_task(user_id: str, author_name: str):
             books = (await db.execute(select(Book).where(Book.author == author_name))).scalars().all()
             for b in books: b.author_bio = bio
             await db.commit()
+            # Bibliografía ya guardada: sin duplicados y sin las ediciones/traducciones de los libros que ya tienes
+            stored = max((b.author_bibliography for b in books if b.author_bibliography), key=len, default=None)
+            if stored:
+                from app.services.biblio_dedupe import reconcile
+                from app.services.ai_analyzer import _call_ai
+                try:
+                    limpia = await reconcile(stored, [b.title for b in books], author_name, _call_ai, api_keys=keys)
+                    if limpia:
+                        for b in books: b.author_bibliography = limpia
+                        await db.commit()
+                except Exception as e:
+                    print(f"[WORKER] Limpieza de la bibliografía de {author_name}: {e}")
     return run_async(_ra())
 
 @celery_app.task(name="fetch_shell_metadata")

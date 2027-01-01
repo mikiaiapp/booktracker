@@ -1,7 +1,9 @@
 """
 Servicio de voz (TTS) de BookTracker: lecturas, sinopsis, capítulos y podcast.
 
-Dos motores, elegidos por la VOZ que el usuario marca en Ajustes:
+Tres motores, elegidos por la VOZ que el usuario marca en Ajustes:
+  · Microsoft (Edge, gratis y sin clave ni cuota): 3 voces en español de España. Es también la reserva automática cuando la
+    cuota de Gemini u OpenAI se agota, o cuando el usuario no tiene ninguna clave.
   · Gemini (gratis con la clave de Gemini del usuario, con los límites de su capa gratuita): voces naturales; el podcast usa
     dos voces a la vez (ANA y CARLOS).
   · OpenAI (de pago, modelo tts-1).
@@ -29,6 +31,13 @@ GEMINI_VOICES = {
     "Orus": ("m", "Firme"), "Algieba": ("m", "Suave"), "Achird": ("m", "Amistosa"),
     "Sadaltager": ("m", "Experta"),
 }
+# Voces neuronales de Microsoft (servicio de lectura de Edge, sin clave): nombre -> (género, descripción)
+EDGE_VOICES = {
+    "es-ES-ElviraNeural": ("f", "Clara y natural"),
+    "es-ES-XimenaNeural": ("f", "Cálida"),
+    "es-ES-AlvaroNeural": ("m", "Grave y pausada"),
+}
+DEFAULT_EDGE_VOICE = "es-ES-ElviraNeural"
 DEFAULT_GEMINI_VOICE = "Kore"
 DEFAULT_OPENAI_VOICE = "nova"
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
@@ -40,7 +49,35 @@ class TTSQuotaError(RuntimeError):
 
 
 def engine_for(voice: str) -> str:
+    if voice in EDGE_VOICES:
+        return "edge"
     return "gemini" if voice in GEMINI_VOICES else "openai"
+
+
+_OPENAI_FEMENINAS = {"nova", "shimmer", "alloy"}
+
+
+def edge_fallback_voice(voice: Optional[str]) -> str:
+    """Voz de Microsoft equivalente (mismo género) a una de Gemini u OpenAI."""
+    if voice in EDGE_VOICES:
+        return voice
+    if voice in GEMINI_VOICES:
+        return "es-ES-ElviraNeural" if GEMINI_VOICES[voice][0] == "f" else "es-ES-AlvaroNeural"
+    return "es-ES-ElviraNeural" if (voice in _OPENAI_FEMENINAS or voice is None) else "es-ES-AlvaroNeural"
+
+
+# Cuota de voz agotada: mientras dure el bloqueo no se insiste con ese motor (se usa la voz de Microsoft)
+_TTS_BLOCK: dict = {}
+TTS_BLOCK_SECONDS = 1800
+
+
+def tts_block(engine: str, seconds: int = TTS_BLOCK_SECONDS):
+    _TTS_BLOCK[engine] = time.time() + seconds
+
+
+def tts_blocked_until(engine: str) -> float:
+    t = _TTS_BLOCK.get(engine, 0)
+    return t if t > time.time() else 0.0
 
 
 def _clean_key(k) -> str:
@@ -48,13 +85,18 @@ def _clean_key(k) -> str:
 
 
 def resolve_voice(voice: Optional[str], have_gemini: bool, have_openai: bool) -> str:
-    """La voz elegida si su motor tiene clave; si no, la de reserva del otro motor (para que no falle en silencio)."""
-    v = voice if (voice in GEMINI_VOICES or voice in OPENAI_VOICES) else DEFAULT_OPENAI_VOICE
-    if engine_for(v) == "gemini" and not have_gemini and have_openai:
-        return DEFAULT_OPENAI_VOICE
-    if engine_for(v) == "openai" and not have_openai and have_gemini:
-        return DEFAULT_GEMINI_VOICE
-    return v
+    """La voz elegida si su motor tiene clave; si no, la del otro motor con clave; y sin ninguna clave, la de Microsoft."""
+    v = voice if (voice in GEMINI_VOICES or voice in OPENAI_VOICES or voice in EDGE_VOICES) else DEFAULT_OPENAI_VOICE
+    eng = engine_for(v)
+    if eng == "edge":
+        return v
+    have = {"gemini": have_gemini, "openai": have_openai}
+    if have[eng]:
+        return v
+    otro = "openai" if eng == "gemini" else "gemini"
+    if have[otro]:
+        return DEFAULT_OPENAI_VOICE if otro == "openai" else DEFAULT_GEMINI_VOICE
+    return edge_fallback_voice(v)   # sin ninguna clave: voz de Microsoft, que no necesita
 
 
 # ── Gemini TTS ────────────────────────────────────────────────────────────────
@@ -169,6 +211,70 @@ async def synthesize_gemini_text(text: str, output_path: str, api_key: str, voic
         f.write(mp3)
 
 
+async def synthesize_edge_text(text: str, output_path: str, voice: str = DEFAULT_EDGE_VOICE):
+    """Lee un texto con una voz neuronal de Microsoft (sin clave) y lo guarda como MP3, por trozos en paralelo."""
+    try:
+        import edge_tts
+    except ImportError:
+        raise RuntimeError("Falta la librería edge-tts en el servidor.")
+    voice = voice if voice in EDGE_VOICES else DEFAULT_EDGE_VOICE
+    sem = asyncio.Semaphore(3)
+
+    async def una(chunk):
+        async with sem:
+            for intento in range(3):
+                try:
+                    buf = b""
+                    async for ev in edge_tts.Communicate(chunk, voice).stream():
+                        if ev.get("type") == "audio":
+                            buf += ev["data"]
+                    if buf:
+                        return buf
+                except Exception as e:
+                    print(f"[TTS] Microsoft: intento {intento + 1}/3: {e}")
+                await asyncio.sleep(2 * (intento + 1))
+            raise RuntimeError("La voz de Microsoft no respondió.")
+
+    partes = await asyncio.gather(*[una(c) for c in split_text_to_chunks(text, 2500)])
+    data = b"".join(partes)
+    if len(data) < 1000:
+        raise RuntimeError("Audio de Microsoft inválido o vacío.")
+    with open(output_path, "wb") as f:
+        f.write(data)
+
+
+async def synthesize_podcast_edge(lines: List[Tuple[str, str]], output_path: str, user_voice: Optional[str] = None):
+    """Podcast con dos voces de Microsoft: ANA (femenina) y CARLOS (masculina)."""
+    import edge_tts
+    ana = "es-ES-ElviraNeural"
+    carlos = "es-ES-AlvaroNeural"
+    sem = asyncio.Semaphore(3)
+    canon = {"ANA": ana, "HOST1": ana, "SPEAKER1": ana}
+
+    async def una(speaker, text):
+        v = canon.get(speaker, carlos)
+        async with sem:
+            for intento in range(3):
+                try:
+                    buf = b""
+                    async for ev in edge_tts.Communicate(text[:2500], v).stream():
+                        if ev.get("type") == "audio":
+                            buf += ev["data"]
+                    if buf:
+                        return buf
+                except Exception as e:
+                    print(f"[TTS] Microsoft (podcast): {e}")
+                await asyncio.sleep(2)
+            return b""
+
+    partes = await asyncio.gather(*[una(sp, tx) for sp, tx in lines])
+    data = b"".join(partes)
+    if len(data) < 1000:
+        raise RuntimeError("Audio de podcast de Microsoft inválido o vacío.")
+    with open(output_path, "wb") as f:
+        f.write(data)
+
+
 def podcast_voices(user_voice: Optional[str]) -> Tuple[str, str]:
     """Voces de ANA (femenina) y CARLOS (masculina): las del usuario si encajan, y si no las de por defecto."""
     ana, carlos = "Kore", "Puck"
@@ -219,8 +325,19 @@ async def synthesize_podcast(script: str, output_path: str, api_keys: dict = Non
     keys = api_keys or {}
     openai_key, gemini_key = _clean_key(keys.get("openai")), _clean_key(keys.get("gemini"))
     voice = resolve_voice(keys.get("tts_voice"), bool(gemini_key), bool(openai_key))
-    if engine_for(voice) == "gemini":
-        await synthesize_podcast_gemini(lines, output_path, gemini_key, voice)
+    eng = engine_for(voice)
+    if eng != "edge" and tts_blocked_until(eng):
+        eng = "edge"
+    if eng == "gemini":
+        try:
+            await synthesize_podcast_gemini(lines, output_path, gemini_key, voice)
+            return
+        except TTSQuotaError:
+            tts_block("gemini")
+            print("[TTS] Cuota de Gemini agotada: podcast con las voces de Microsoft")
+            eng = "edge"
+    if eng == "edge":
+        await synthesize_podcast_edge(lines, output_path, voice)
         return
     if not openai_key:
         raise ValueError("Se requiere una clave de Gemini o de OpenAI para generar el audio del podcast.")
@@ -334,6 +451,8 @@ def split_text_to_chunks(text: str, limit: int = 4000) -> List[str]:
 
 async def synthesize_text(text: str, output_path: str, api_keys: dict = None, voice: str = "alloy"):
     """Lee un texto y lo guarda como MP3 con el motor de la voz (Gemini u OpenAI)."""
+    if engine_for(voice) == "edge":
+        return await synthesize_edge_text(text, output_path, voice)
     if engine_for(voice) == "gemini":
         return await synthesize_gemini_text(text, output_path, (api_keys or {}).get("gemini"), voice)
     openai_key = api_keys.get("openai") if api_keys else None

@@ -615,6 +615,18 @@ async def get_podcast_audio(
 
 # ── Muestra de Audio TTS para Ajustes ─────────────────────────
 
+@router.get("/tts/status")
+async def tts_status(current_user: User = Depends(get_current_user)):
+    """¿Está agotada la cuota de voz de algún motor? (se usa la voz de Microsoft hasta que se restablezca)"""
+    from app.services.tts_service import tts_blocked_until
+    out = {}
+    for eng in ("gemini", "openai"):
+        t = tts_blocked_until(eng)
+        if t:
+            out[eng] = {"hasta": time.strftime("%H:%M", time.localtime(t))}
+    return {"agotado": out}
+
+
 @router.get("/tts/sample")
 async def get_tts_sample(
     voice: str,
@@ -655,8 +667,8 @@ async def get_tts_sample(
     if not current_user:
         raise credentials_exception
 
-    from app.services.tts_service import OPENAI_VOICES, GEMINI_VOICES, engine_for, synthesize_gemini_text, TTSQuotaError
-    if voice not in OPENAI_VOICES and voice not in GEMINI_VOICES:
+    from app.services.tts_service import OPENAI_VOICES, GEMINI_VOICES, EDGE_VOICES, engine_for, synthesize_gemini_text, synthesize_edge_text, TTSQuotaError
+    if voice not in OPENAI_VOICES and voice not in GEMINI_VOICES and voice not in EDGE_VOICES:
         raise HTTPException(400, "Voice not allowed")
 
     samples_dir = os.path.join(settings.AUDIO_DIR, "samples")
@@ -664,7 +676,16 @@ async def get_tts_sample(
     final_path = os.path.join(samples_dir, f"sample_{voice}_v2.mp3")
 
     if not os.path.exists(final_path):
-        if engine_for(voice) == "gemini":
+        if engine_for(voice) == "edge":
+            temp_path = final_path + ".tmp"
+            try:
+                await synthesize_edge_text(f"Hola, soy {voice.split('-')[2].replace('Neural', '')}. Así sonará la lectura de tus libros.", temp_path, voice)
+                os.replace(temp_path, final_path)
+            except Exception as e:
+                if os.path.exists(temp_path):
+                    os.remove(temp_path)
+                raise HTTPException(500, f"No se pudo generar la muestra: {e}")
+        elif engine_for(voice) == "gemini":
             gkey = (current_user.gemini_api_key or "").strip()
             if not gkey:
                 raise HTTPException(400, "Para oír las voces de Gemini necesitas tu clave de Gemini (Ajustes → IA).")
@@ -1187,56 +1208,68 @@ async def get_tts_audio(
                     }
                 )
 
-            temp_path = f"{final_path}.{uuid.uuid4().hex[:8]}.tmp"
-            from app.services.tts_service import synthesize_text
-
-            try:
-                print(f"[API] get_tts_audio: Sintetizando {cache_filename} con {engine} ({voice})...")
-                await synthesize_text(text_to_speak, temp_path, api_keys={"openai": openai_key, "gemini": gemini_key}, voice=voice)
-                if os.path.exists(temp_path) and os.path.getsize(temp_path) > 1000:
-                    if os.path.exists(final_path):
-                        try:
-                            os.remove(final_path)
-                        except Exception:
-                            pass
-                    os.replace(temp_path, final_path)
-                    print(f"[API] get_tts_audio: Generado exitosamente {final_path} ({os.path.getsize(final_path)} bytes)")
-                else:
+            from app.services.tts_service import (synthesize_text, edge_fallback_voice, tts_block,
+                                                  tts_blocked_until, TTSQuotaError)
+            fallback_msg = None
+            usar_edge = engine != "edge" and bool(tts_blocked_until(engine))
+            if usar_edge:
+                fallback_msg = f"Cuota de voz de {engine.title()} agotada: suena la voz de Microsoft."
+            else:
+                temp_path = f"{final_path}.{uuid.uuid4().hex[:8]}.tmp"
+                try:
+                    print(f"[API] get_tts_audio: Sintetizando {cache_filename} con {engine} ({voice})...")
+                    await synthesize_text(text_to_speak, temp_path, api_keys={"openai": openai_key, "gemini": gemini_key}, voice=voice)
+                    if os.path.exists(temp_path) and os.path.getsize(temp_path) > 1000:
+                        if os.path.exists(final_path):
+                            try:
+                                os.remove(final_path)
+                            except Exception:
+                                pass
+                        os.replace(temp_path, final_path)
+                        print(f"[API] get_tts_audio: Generado exitosamente {final_path} ({os.path.getsize(final_path)} bytes)")
+                    else:
+                        raise RuntimeError(f"El archivo generado para {cache_filename} está vacío o es inválido")
+                except Exception as e:
                     if os.path.exists(temp_path):
                         try:
                             os.remove(temp_path)
                         except Exception:
                             pass
-                    raise RuntimeError(f"El archivo generado para {cache_filename} está vacío o es inválido")
-            except HTTPException:
-                raise
-            except TTSQuotaError as e:
-                if os.path.exists(temp_path):
+                    if engine == "edge":
+                        raise HTTPException(500, f"Error al generar síntesis de voz: {e}")
+                    # Sin cuota (o sin respuesta) del motor elegido: reserva con la voz de Microsoft, que no usa cuota
+                    if isinstance(e, TTSQuotaError):
+                        tts_block(engine)
+                    print(f"[API TTS] {engine} falló ({e}); se usa la voz de Microsoft")
+                    usar_edge = True
+                    fallback_msg = (f"Cuota de voz de {engine.title()} agotada: suena la voz de Microsoft."
+                                    if isinstance(e, TTSQuotaError) else
+                                    f"{engine.title()} no respondió: suena la voz de Microsoft.")
+
+            if usar_edge:
+                edge_voice = edge_fallback_voice(voice)
+                final_path = os.path.join(user_audio_dir, f"{cache_filename[:-len(voice)]}{edge_voice}.mp3")
+                if not (os.path.exists(final_path) and os.path.getsize(final_path) > 1000):
+                    temp_path = f"{final_path}.{uuid.uuid4().hex[:8]}.tmp"
                     try:
-                        os.remove(temp_path)
-                    except Exception:
-                        pass
-                raise HTTPException(429, str(e))
-            except Exception as e:
-                print(f"[API TTS ERROR] Fallo al sintetizar {cache_filename}: {e}")
-                if os.path.exists(temp_path):
-                    try:
-                        os.remove(temp_path)
-                    except Exception:
-                        pass
-                raise HTTPException(500, f"Error al generar síntesis de voz: {str(e)}")
+                        await synthesize_text(text_to_speak, temp_path, api_keys={}, voice=edge_voice)
+                        os.replace(temp_path, final_path)
+                    except Exception as e:
+                        if os.path.exists(temp_path):
+                            try:
+                                os.remove(temp_path)
+                            except Exception:
+                                pass
+                        raise HTTPException(429 if fallback_msg and "Cuota" in fallback_msg else 500,
+                                            f"No se pudo generar el audio ({fallback_msg or ''} Microsoft: {e})")
 
         if not os.path.exists(final_path) or os.path.getsize(final_path) < 1000:
             raise HTTPException(500, "Error: No se pudo generar el archivo de audio con contenido válido")
 
-        return FileResponse(
-            final_path,
-            media_type="audio/mpeg",
-            headers={
-                "Cache-Control": "private, max-age=86400",
-                "Accept-Ranges": "bytes"
-            }
-        )
+        hdrs = {"Cache-Control": "private, max-age=86400", "Accept-Ranges": "bytes"}
+        if fallback_msg:
+            hdrs["X-TTS-Fallback"] = "edge"
+        return FileResponse(final_path, media_type="audio/mpeg", headers=hdrs)
 
 
 

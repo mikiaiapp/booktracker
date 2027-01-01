@@ -252,7 +252,7 @@ async def _get_queue(api_keys: Optional[dict], skip_fallback: bool = False) -> L
         for m in catalog:
             if m in queue:
                 continue
-            if per_prov.get(m["provider"], 0) >= 3:
+            if per_prov.get(m["provider"], 0) >= 8:
                 continue
             per_prov[m["provider"]] = per_prov.get(m["provider"], 0) + 1
             queue.append(m)
@@ -318,6 +318,22 @@ async def _complete(m: dict, token: str, system: str, user: str, max_tokens: int
     return text
 
 
+def _secs_to_daily_reset(prov: str) -> int:
+    """Segundos hasta que se restablece la cuota diaria: Gemini a medianoche del Pacífico, Groq/OpenAI a medianoche UTC."""
+    import datetime as dt
+    now = dt.datetime.now(dt.timezone.utc)
+    tz = dt.timezone.utc
+    if prov == "gemini":
+        try:
+            from zoneinfo import ZoneInfo
+            tz = ZoneInfo("America/Los_Angeles")
+        except Exception:
+            tz = dt.timezone(dt.timedelta(hours=-8))
+    loc = now.astimezone(tz)
+    nxt = (loc + dt.timedelta(days=1)).replace(hour=0, minute=2, second=0, microsecond=0)
+    return max(3600 // 2, int((nxt - loc).total_seconds()))
+
+
 def _quota_wait(err: str, prov: str) -> Tuple[int, bool]:
     """(segundos de espera, límite diario) a partir del mensaje de error."""
     wait = 0
@@ -330,8 +346,8 @@ def _quota_wait(err: str, prov: str) -> Tuple[int, bool]:
             wait = int(m.group(1))
     daily = any(x in err for x in ("per day", "daily", "tpd", "rpd"))
     if daily:
-        wait = max(wait, 3600)
-    return max(wait, 30 if prov == "groq" else 60) + 2, daily
+        wait = max(wait, _secs_to_daily_reset(prov))
+    return min(max(wait, 30 if prov == "groq" else 60) + 2, 11 * 3600), daily
 
 
 async def _heartbeat(user_id, book_id, model):

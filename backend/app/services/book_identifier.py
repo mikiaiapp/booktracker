@@ -528,7 +528,7 @@ def _is_pack_or_collection(title: str) -> bool:
     return any(re.search(p, title, re.IGNORECASE) for p in patterns)
 
 
-async def get_author_bibliography(author_name: str, api_keys: dict = None, on_step=None, known: list = None) -> list:
+async def get_author_bibliography(author_name: str, api_keys: dict = None, on_step=None, known: list = None, library: list = None) -> list:
     """
     Obtiene bibliografía completa del autor combinando:
       - Google Books (paginado hasta 200 resultados, ES + sin filtro)
@@ -849,7 +849,8 @@ async def get_author_bibliography(author_name: str, api_keys: dict = None, on_st
     result = dedupe(result)
     try:
         from app.services.ai_analyzer import _call_ai as _ai
-        result = await cluster_with_ai(result, author_name, _ai, api_keys=api_keys, on_step=on_step)
+        from app.services.biblio_dedupe import reconcile
+        result = await reconcile(result, library or [], author_name, _ai, api_keys=api_keys, on_step=on_step)
     except Exception as e:
         print(f"Bibliografía: no se pudieron unir traducciones ({e})")
 

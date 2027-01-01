@@ -86,6 +86,8 @@ def _merge(base: dict, other: dict) -> dict:
         base["aliases"] = sorted(names)
     if other.get("lang") == "es" and base.get("lang") != "es":
         base["lang"] = "es"
+    if base.get("_libonly") or other.get("_libonly"):
+        base["_libonly"] = bool(base.get("_libonly")) and bool(other.get("_libonly"))   # solo-biblioteca si TODOS lo son
     return base
 
 
@@ -192,3 +194,20 @@ async def cluster_with_ai(entries: list, author: str, call_ai, api_keys=None, ch
                 part[i - 1] = None
         result.extend(e for e in part if e)
     return dedupe(result)   # una pasada final: el título canónico puede coincidir con otra entrada
+
+
+async def reconcile(entries: list, library_titles: list, author: str, call_ai, api_keys=None, on_step=None) -> list:
+    """
+    Bibliografía limpia frente a la biblioteca del usuario: une ediciones y traducciones (también con los títulos de los libros
+    que ya tiene, para que «La núvia gitana» o «La fiancée gitane» cuelguen de «La novia gitana»). Los libros de la biblioteca sin
+    obra equivalente en la bibliografía no se añaden a ella.
+    """
+    lib = [{"title": t, "_libonly": True} for t in (library_titles or []) if t and t.strip()]
+    todo = dedupe(list(entries) + lib)
+    todo = await cluster_with_ai(todo, author, call_ai, api_keys=api_keys, on_step=on_step)
+    out = []
+    for e in todo:
+        if e.pop("_libonly", False):
+            continue
+        out.append(e)
+    return out

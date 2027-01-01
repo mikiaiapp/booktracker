@@ -237,6 +237,27 @@ export default function AuthorsPage() {
     })
   }
 
+  // Libros de la biblioteca sin repetir la misma obra: si hay una ficha vacía («sin archivo procesado», p. ej. creada desde
+  // la bibliografía en otro idioma o con un punto en el título) y la misma obra ya está analizada o tiene archivo, solo se ve la buena
+  const uniqueBooks = (books) => {
+    const score = (b) => (b.status === 'complete' || b.phase3_done ? 4 : 0) + (b.file_path ? 2 : 0) + (b.status !== 'shell' && b.status !== 'shell_error' ? 1 : 0)
+    const byKey = new Map()
+    const out = []
+    for (const b of books || []) {
+      const key = normTitle(b.title || '') || `id:${b.id}`
+      const isbn = isbn13(b.isbn)
+      const prev = byKey.get(key) || (isbn && byKey.get('i:' + isbn))
+      if (prev) {
+        if (score(b) > score(prev)) out[out.indexOf(prev)] = b, byKey.set(key, b), isbn && byKey.set('i:' + isbn, b)
+        continue
+      }
+      byKey.set(key, b)
+      if (isbn) byKey.set('i:' + isbn, b)
+      out.push(b)
+    }
+    return out
+  }
+
   // Bibliografía sin duplicados (también la ya guardada antes): una entrada por obra
   const uniqueBiblio = (list) => {
     const out = []
@@ -508,7 +529,7 @@ export default function AuthorsPage() {
                 </div>
 
                 {(() => {
-                  const mine = selected.books || []
+                  const mine = uniqueBooks(selected.books)
                   const done = mine.filter(b => b.status === 'complete' || b.phase3_done).length
                   const fuera = uniqueBiblio(selected.bibliography).filter(i => !isAlreadyInApp(i, mine)).length
                   return (
@@ -521,7 +542,7 @@ export default function AuthorsPage() {
                 })()}
 
                 {/* --- SECCIÓN 1: MIS LIBROS (Analizados o en proceso) --- */}
-                {selected.books.filter(b => {
+                {uniqueBooks(selected.books).filter(b => {
                   const isAnalyzed = b.status === 'complete' || b.phase3_done
                   if (biblioFilter === 'analyzed') return isAnalyzed
                   if (biblioFilter === 'unanalyzed') return !isAnalyzed
@@ -530,7 +551,7 @@ export default function AuthorsPage() {
                   <div className="biblio-subcategory">
                     <h4>Libros en mi biblioteca</h4>
                     <div className="refs-grid">
-                      {selected.books
+                      {uniqueBooks(selected.books)
                         .filter(book => {
                           const isAnalyzed = book.status === 'complete' || book.phase3_done
                           if (biblioFilter === 'analyzed') return isAnalyzed

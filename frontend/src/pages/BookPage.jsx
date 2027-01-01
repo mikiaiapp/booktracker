@@ -219,6 +219,15 @@ export default function BookPage() {
         const params = new URLSearchParams(el.src.split('?')[1] || '')
         const t = params.get('type')
         prefetchNextRef.current?.(t, params.get('chapter_id'), params.get('character_id'))
+        // ¿Cuota de voz agotada? El servidor ya ha usado la voz de Microsoft: se avisa y se dice cuándo se reintenta
+        analysisAPI.ttsStatus().then(({ data }) => {
+          const ag = data?.agotado || {}
+          const motores = Object.keys(ag)
+          if (motores.length) {
+            toast(`Cuota de voz de ${motores.map(m => m === 'gemini' ? 'Gemini' : 'OpenAI').join(' y ')} agotada: suena la voz de Microsoft. Se volverá a intentar sobre las ${ag[motores[0]].hasta}.`,
+              { id: 'tts-quota', icon: '⏳', duration: 9000 })
+          }
+        }).catch(() => {})
 
         if (t === 'chapter') {
           setTtsPlaying(true)

@@ -48,7 +48,13 @@ const GEMINI_VOICES = [
   { id: 'Achird', name: 'Achird', desc: 'Masculina · amistosa' },
   { id: 'Sadaltager', name: 'Sadaltager', desc: 'Masculina · experta' },
 ]
-const VOICES = [...GEMINI_VOICES, ...OPENAI_VOICES]
+// Voces de Microsoft: gratis, sin clave y sin cuota (también son la reserva si Gemini u OpenAI se quedan sin cuota)
+const EDGE_VOICES = [
+  { id: 'es-ES-ElviraNeural', name: 'Elvira', desc: 'Femenina · clara y natural' },
+  { id: 'es-ES-XimenaNeural', name: 'Ximena', desc: 'Femenina · cálida' },
+  { id: 'es-ES-AlvaroNeural', name: 'Álvaro', desc: 'Masculina · grave y pausada' },
+]
+const VOICES = [...EDGE_VOICES, ...GEMINI_VOICES, ...OPENAI_VOICES]
 
 const PROVIDERS = [
   {
@@ -385,6 +391,7 @@ export default function APISettingsPage({ embedded = false }) {
           
           <div style={{ marginBottom: '2rem' }}>
             {[
+              { id: 'edge', title: 'Microsoft · gratis, sin clave y sin cuota', note: 'Voces neuronales en español de España. Nunca se agotan; sirven de reserva automática si Gemini u OpenAI se quedan sin cuota.', list: EDGE_VOICES, has: true, falta: '' },
               { id: 'gemini', title: 'Gemini · gratis con tu clave de Gemini', note: 'Voces naturales. La capa gratuita de Google tiene límites diarios; si se agotan, prueba más tarde o elige una voz de OpenAI.', list: GEMINI_VOICES, has: settings.has_gemini, falta: 'Añade tu clave de Gemini más arriba para usar estas voces.' },
               { id: 'openai', title: 'OpenAI · de pago', note: 'Se factura por caracteres leídos con el saldo de tu clave de OpenAI.', list: OPENAI_VOICES, has: settings.has_openai, falta: 'Añade tu clave de OpenAI más arriba para usar estas voces.' },
             ].map(group => (

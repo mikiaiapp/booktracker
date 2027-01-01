@@ -64,3 +64,23 @@ class ConIA(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConBiblioteca(unittest.TestCase):
+    def test_traducciones_cuelgan_del_libro_de_la_biblioteca(self):
+        async def ai(system, user, max_tokens=0, api_keys=None):
+            # orden interno por clave: «fiancee gitane», «novia gitana», «nuvia gitana»
+            return '{"grupos":[{"ids":[1,2,3],"titulo":"La novia gitana"}]}', "m"
+        bib = [{"title": "La núvia gitana"}, {"title": "La fiancée gitane"}, {"title": "El veneno"}]
+        out = asyncio.run(bd.reconcile(bib, ["La novia gitana"], "X", ai))
+        titulos = sorted(e["title"] for e in out)
+        self.assertEqual(titulos, ["El veneno", "La novia gitana"])
+        nov = next(e for e in out if e["title"] == "La novia gitana")
+        self.assertTrue({"La núvia gitana", "La fiancée gitane"} <= set(nov.get("aliases", [])))
+        self.assertNotIn("_libonly", nov)
+
+    def test_libro_de_la_biblioteca_sin_equivalente_no_se_anade(self):
+        async def ai(*a, **k):
+            return '{"grupos":[]}', "m"
+        out = asyncio.run(bd.reconcile([{"title": "El veneno"}], ["Otro libro"], "X", ai))
+        self.assertEqual([e["title"] for e in out], ["El veneno"])

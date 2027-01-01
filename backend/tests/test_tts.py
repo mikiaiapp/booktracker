@@ -128,3 +128,22 @@ class TestGemini(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMicrosoftYCuota(unittest.TestCase):
+    def test_motor_y_reserva_por_genero(self):
+        self.assertEqual(T.engine_for("es-ES-ElviraNeural"), "edge")
+        self.assertEqual(T.edge_fallback_voice("Kore"), "es-ES-ElviraNeural")
+        self.assertEqual(T.edge_fallback_voice("Puck"), "es-ES-AlvaroNeural")
+        self.assertEqual(T.edge_fallback_voice("onyx"), "es-ES-AlvaroNeural")
+
+    def test_sin_claves_usa_microsoft(self):
+        self.assertEqual(T.resolve_voice("Kore", False, False), "es-ES-ElviraNeural")
+        self.assertEqual(T.resolve_voice("es-ES-AlvaroNeural", False, False), "es-ES-AlvaroNeural")
+
+    def test_bloqueo_de_cuota(self):
+        T._TTS_BLOCK.clear()
+        self.assertEqual(T.tts_blocked_until("gemini"), 0.0)
+        T.tts_block("gemini", 60)
+        self.assertGreater(T.tts_blocked_until("gemini"), 0)
+        T._TTS_BLOCK.clear()

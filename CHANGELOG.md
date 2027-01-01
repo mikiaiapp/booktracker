@@ -4,6 +4,12 @@
 
 ## [2.12.0] - 2027-01-01
 
+### ⏸️ Cuota de IA y de voz
+- **Voz de Microsoft (Edge) gratis, sin clave y sin cuota**: 3 voces en español de España en Ajustes. Es además la **reserva automática**: si Gemini u OpenAI se quedan sin cuota (o sin clave), el audio suena con la voz de Microsoft del mismo género y se avisa («Cuota de voz de Gemini agotada… se volverá a intentar sobre las HH:MM»). Dependencia nueva: `edge-tts` (servicio de lectura de Edge, no oficial).
+- **Resúmenes: un capítulo fallado ya no da la fase por buena.** Si ningún modelo responde, el capítulo queda pendiente y la fase se **pausa con temporizador** y reintenta (15 min; si la cuota es diaria, hasta su reinicio: medianoche del Pacífico en Gemini, UTC en Groq/OpenAI). Solo tras 3 rondas fallidas un capítulo se marca como fallado. Al reanudar se muestra «IA disponible de nuevo».
+- Se prueban hasta 8 modelos por proveedor antes de rendirse (antes 3).
+- **Autores**: la bibliografía une traducciones con los libros de tu biblioteca («La núvia gitana», «La fiancée gitane» cuelgan de «La novia gitana»), y en la lista de tu biblioteca no se repite la misma obra (ficha vacía «El infierno.» junto a «El infierno» analizado).
+
 ### 📖 Resúmenes
 - **Resumen narrativo en lugar de análisis crítico**: cada capítulo cuenta qué ocurre (en orden, con nombres, lugares y el giro final) para poder recordar la lectura; solo un «Apunte:» final de una o dos frases. Sin valoraciones de tono ni simbolismos. Tamaño según el capítulo (80-400 palabras) y 3-8 hechos clave.
 - **Línea de tiempo**: muestra el resumen completo (antes lo cortaba a 200 caracteres y en cursiva) y, debajo, los «Hechos clave».
