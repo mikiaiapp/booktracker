@@ -298,11 +298,20 @@ async def _complete(m: dict, token: str, system: str, user: str, max_tokens: int
     else:
         kwargs["max_tokens"] = max_tokens
     async with AsyncOpenAI(api_key=token, base_url=base, timeout=180, max_retries=0) as client:
-        resp = await client.chat.completions.create(
-            model=mid,
-            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-            **kwargs,
-        )
+        msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        if prov == "gemini":
+            # Los Gemini recientes «piensan» antes de responder (decenas de segundos por llamada); para
+            # resumir y extraer no hace falta: esfuerzo bajo. Si el modelo no admite el parámetro, se repite sin él.
+            try:
+                resp = await client.chat.completions.create(model=mid, messages=msgs,
+                                                            extra_body={"reasoning_effort": "low"}, **kwargs)
+            except Exception as e:
+                if getattr(e, "status_code", None) != 400:
+                    raise
+                print(f"[IA] {mid} no admite reasoning_effort, se repite sin él")
+                resp = await client.chat.completions.create(model=mid, messages=msgs, **kwargs)
+        else:
+            resp = await client.chat.completions.create(model=mid, messages=msgs, **kwargs)
     text = resp.choices[0].message.content if resp.choices else None
     if not text or not text.strip():
         raise ValueError("Respuesta vacía del API")
@@ -341,6 +350,9 @@ async def _call_ai(system: str, user: str, max_tokens: int = 2000, is_fast_task:
                    user_id: str = None, book_id: str = None) -> Tuple[str, str]:
     """Devuelve (texto, modelo). Lanza AIQuotaError si todo está sin cuota, AIError si no."""
     keys = _keys_of(api_keys)
+    # Las fases pasan el libro en el propio dict de claves: así se ve qué modelo trabaja y cuánto tarda
+    user_id = user_id or (api_keys or {}).get("_uid")
+    book_id = book_id or (api_keys or {}).get("_bid")
     queue = await _get_queue(api_keys, skip_fallback)
     if not queue:
         raise AIError("No hay modelos de IA: configura una clave en Ajustes → IA.")
@@ -361,6 +373,7 @@ async def _call_ai(system: str, user: str, max_tokens: int = 2000, is_fast_task:
             print(f"[IA] Utilizando {m['provider']}/{m['id']}")
             text = await _complete(m, keys[m["provider"]], system, user, max_tokens)
             _ui_log(user_id, book_id, m["id"], f"{m['id']} respondió en {int(time.time() - t0)} s")
+            print(f"[IA] {m['id']} respondió en {int(time.time() - t0)} s ({len(text)} caracteres)")
             return text, m["id"]
         except Exception as e:
             err = str(e).lower()
@@ -599,11 +612,11 @@ Responde ESTRICTAMENTE en español con este esquema JSON:
 
 
 async def generate_synopsis(title, author, summaries, api_keys=None, user_id=None, book_id=None):
-    """Sinopsis de contracubierta a partir de los resúmenes de los primeros capítulos (sin destripar el final)."""
+    """Sinopsis de contracubierta a partir de fragmentos o resúmenes de los primeros capítulos (sin destripar el final)."""
     system = "Eres un experto literario. Escribes sinopsis de contracubierta en español, sin spoilers del final."
     budget = await _budget(api_keys)
     ctx = _compress_text(summaries, int(min(budget * 0.5, 30000)))
-    user = (f"Escribe la sinopsis (250 a 350 palabras) del libro «{title}» de {author} usando SOLO estos resúmenes "
+    user = (f"Escribe la sinopsis (250 a 350 palabras) del libro «{title}» de {author} usando SOLO estos fragmentos o resúmenes "
             f"de sus primeros capítulos. Tercera persona, presenta el planteamiento, los personajes y el tono; "
             f"no reveles el desenlace ni empieces con «Este libro». Responde solo con la sinopsis.\n\n{ctx}")
     text, m = await _call_ai_with_retry(system, user, 900, api_keys=api_keys, user_id=user_id, book_id=book_id)

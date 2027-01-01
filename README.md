@@ -43,9 +43,9 @@ Para que BookTracker pueda "leer" y "pensar", necesita una llave de acceso:
 5.  ¡Listo! Ya puedes subir tu primer libro.
 
 ### Cómo analiza un libro (6 fases)
-1. **Identificación:** título, autor, carátula y sinopsis (del propio EPUB/PDF, de Open Library y Google Books, y de tiendas online —Amazon.es y TodosTusLibros, que dan la carátula en alta resolución y la sinopsis del editor—; si aun así falta la sinopsis, la redacta la IA con el texto del libro). Las tiendas limitan las consultas automáticas: si no responden, el análisis continúa sin ellas. Cada dato se guarda en cuanto se obtiene, sin esperar a la biografía ni a la bibliografía del autor.
+1. **Identificación:** título, autor, carátula y sinopsis (del propio EPUB/PDF, de Open Library y Google Books, y de tiendas online —Amazon.es y TodosTusLibros, que dan la carátula en alta resolución y la sinopsis del editor—; si aun así falta la sinopsis, la redacta la IA con el texto del libro). Las tiendas limitan las consultas automáticas: si no responden, el análisis continúa sin ellas. Cada dato se guarda en cuanto se obtiene. La fase 1 no gasta IA: la sinopsis que falte se redacta al empezar la fase 3 y la **biografía y la bibliografía del autor se preparan al final**, en segundo plano (si el autor ya está en la biblioteca, la biografía se reutiliza y solo se actualiza la bibliografía).
 2. **Estructura:** capítulos según el índice del libro (los archivos internos del EPUB que no son capítulos se unen al anterior).
-3. **Resúmenes:** varios capítulos cortos por llamada; los largos se dividen según el contexto del modelo. Un capítulo que falla 3 veces se marca como fallido y el análisis continúa (se ve en la ficha).
+3. **Resúmenes:** varias llamadas a la IA **en paralelo** (3 a la vez; `AI_CONCURRENCY` en las variables del stack) y varios capítulos cortos por llamada; los largos se dividen según el contexto del modelo. Un capítulo que falla 3 veces se marca como fallido y el análisis continúa (se ve en la ficha).
 4. **Personajes**, 5. **Ensayo y mapa mental**, 6. **Podcast**.
 
 Si la cuota de la IA se agota, el análisis espera a que se renueve y sigue solo. La cola de Redis se guarda en disco (`data/redis`): si reinicias o redespliegas, **los análisis en curso se retoman** donde estaban.

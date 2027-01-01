@@ -45,7 +45,10 @@ def _check_revocation(user_id: str, book_id: str):
     return False
 
 
-async def _get_user_api_keys(user_id: str) -> dict:
+AI_CONCURRENCY = max(1, int(os.environ.get("AI_CONCURRENCY", "3")))  # llamadas a la IA en paralelo por libro
+
+
+async def _get_user_api_keys(user_id: str, book_id: str = None) -> dict:
     """Claves y modelo preferido de Ajustes del usuario (los modelos concretos salen de ahí)."""
     from app.core.database import get_global_db
     from app.models.user import User
@@ -58,7 +61,8 @@ async def _get_user_api_keys(user_id: str) -> dict:
                     "gemini": user.gemini_api_key,
                     "openai": user.openai_api_key,
                     "groq": getattr(user, 'groq_api_key', None),
-                    "preferred_model": user.preferred_model
+                    "preferred_model": user.preferred_model,
+                    "_uid": user_id, "_bid": book_id,  # para mostrar en la cola qué modelo trabaja
                 }
     except Exception as e:
         print(f"[WORKER] Error recuperando llaves: {e}")
@@ -149,8 +153,8 @@ async def _dispatch_next(db, user_id, book_id, force=False):
         return
 
     print(f"[WORKER] Análisis finalizado con éxito para {book_id}")
-    if book.author and not book.author_bibliography:
-        fetch_bibliography_task.delay(user_id, book_id)  # lo más lento y menos importante, al final
+    if book.author:
+        fetch_author_extras_task.delay(user_id, book_id)  # lo más lento y menos importante, al final
     if book.error_msg and "no se pudieron resumir" not in book.error_msg:
         book.error_msg = None
         await db.commit()
@@ -208,10 +212,24 @@ async def _ensure_synopsis(db, book, keys, user_id, book_id):
     except Exception as e:
         print(f"[WORKER] Sinopsis en tiendas online: {e}")
     try:
-        # 2) Si no aparece, se redacta con el texto del propio libro
-        chaps = (await db.execute(select(Chapter).where(Chapter.book_id == book_id, Chapter.summary_status == "done")
-                                  .order_by(Chapter.order).limit(12))).scalars().all()
-        text = "\n\n".join(f"[{c.title}]\n{c.summary}" for c in chaps if c.summary)
+        # 2) Si no aparece, se redacta con el propio libro: resúmenes de los primeros capítulos si ya hay
+        #    (3 o más) y, si no, con el texto de los primeros capítulos (no hace falta esperar al análisis)
+        chaps = (await db.execute(select(Chapter).where(Chapter.book_id == book_id).order_by(Chapter.order).limit(12))).scalars().all()
+        done = [c for c in chaps if c.summary_status == "done" and c.summary]
+        if len(done) >= 3:
+            text = "\n\n".join(f"[{c.title}]\n{c.summary}" for c in done)
+        else:
+            parts_, total_ = [], 0
+            for c in chaps:
+                body = (c.raw_text or "").strip()
+                if len(body) < 500:
+                    continue
+                piece = body[:4000]
+                parts_.append(f"[{c.title}]\n{piece}")
+                total_ += len(piece)
+                if total_ >= 12000:
+                    break
+            text = "\n\n".join(parts_)
         if not text:
             return
         update_progress(user_id, book_id, None, None, "", detail="Redactando la sinopsis con los primeros capítulos…")
@@ -252,7 +270,7 @@ def process_book_phase1(self, user_id: str, book_id: str, chain: bool = True, fo
                     return
 
                 update_progress(user_id, book_id, "phase1", 5, "F1: Identificando libro y autor...")
-                keys = await _get_user_api_keys(user_id)
+                keys = await _get_user_api_keys(user_id, book_id)
 
                 async def save_stage(meta: dict, label: str):
                     """Cada etapa se guarda al momento: la ficha se va llenando sin esperar al final."""
@@ -348,7 +366,7 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
 
                 chaps = (await db.execute(select(Chapter).where(Chapter.book_id == book_id).order_by(Chapter.order))).scalars().all()
                 total = len(chaps)
-                keys = await _get_user_api_keys(user_id)
+                keys = await _get_user_api_keys(user_id, book_id)
                 char_limit, max_group = await batch_limits(keys)
 
                 # Apartados sin contenido narrativo: no se gasta IA
@@ -363,43 +381,62 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
 
                 pending = [c for c in chaps if not _chapter_settled(c)]
 
+                # La sinopsis no espera a los resúmenes: tiendas online y, si no, los primeros capítulos
+                await _ensure_synopsis(db, book, keys, user_id, book_id)
+
                 def store(ch, res):
                     ch.summary = res["summary"]
                     ch.key_events = res.get("key_events", [])
                     ch.summary_status = "done"
 
-                async def summarize_single(ch, idx):
-                    """Un capítulo, con intentos acotados; si no sale, se marca como fallido (no se reintenta sin fin)."""
-                    last = None
+                async def summarize_one(ch):
+                    """Un capítulo, con intentos acotados. Devuelve (resumen, modelo) o None si no hay forma."""
                     for attempt in range(MAX_CHAPTER_TRIES):
                         try:
-                            res, model_used = await summarize_chapter(ch.title, ch.raw_text, book.title, book.author,
-                                                                      api_keys=keys, user_id=user_id, book_id=book_id)
-                            store(ch, res)
-                            await db.commit()
-                            update_progress(user_id, book_id, "phase3", int(idx / total * 100), f"F3: Resumido «{ch.title[:50]}»", model=model_used)
-                            return
+                            return await summarize_chapter(ch.title, ch.raw_text, book.title, book.author,
+                                                           api_keys=keys, user_id=user_id, book_id=book_id)
                         except AIQuotaError:
                             raise
                         except Exception as e:
-                            last = e
                             print(f"[WORKER] F3 «{ch.title}» intento {attempt + 1}/{MAX_CHAPTER_TRIES}: {e}")
                             await asyncio.sleep(2)
-                    ch.summary_status = "error"
-                    await db.commit()
-                    print(f"[WORKER] F3 «{ch.title}» descartado: {last}")
+                    return None
 
-                syn_tried = False
-                i = 0
+                async def run_group(group):
+                    """Una unidad de trabajo (lote de capítulos cortos o un capítulo). -> [(capítulo, resultado|None, modelo)]"""
+                    if stop.is_set():
+                        return []
+                    async with sem:
+                        if stop.is_set():
+                            return []
+                        out, leftovers = [], list(group)
+                        if len(group) > 1:
+                            try:
+                                res, m = await summarize_chapters_batch([(c.title, c.raw_text) for c in group], book.title,
+                                                                        book.author, api_keys=keys, user_id=user_id, book_id=book_id)
+                                leftovers = []
+                                for pos, c in enumerate(group, 1):
+                                    if pos in res:
+                                        out.append((c, res[pos], m))
+                                    else:
+                                        leftovers.append(c)
+                            except AIQuotaError:
+                                raise
+                            except Exception as e:
+                                print(f"[WORKER] F3 lote falló, se hace uno a uno: {e}")
+                                leftovers = list(group)
+                        for c in leftovers:
+                            if stop.is_set():
+                                break
+                            r = await summarize_one(c)
+                            out.append((c, r[0] if r else None, r[1] if r else None))
+                        return out
+
+                # Unidades de trabajo: capítulos cortos y consecutivos se agrupan en una sola llamada
+                groups, i = [], 0
                 while i < len(pending):
-                    if _check_revocation(user_id, book_id):
-                        on_done(user_id, book_id)
-                        return
-                    head = pending[i]
-                    idx = chaps.index(head) + 1
-                    group = [head]
-                    size = len(head.raw_text or "")
-                    # Capítulos cortos y consecutivos: varios en una sola llamada
+                    group = [pending[i]]
+                    size = len(pending[i].raw_text or "")
                     if size <= 8000 and max_group > 1:
                         j = i + 1
                         while j < len(pending) and len(group) < max_group:
@@ -409,36 +446,47 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                             group.append(pending[j])
                             size += n
                             j += 1
-                    update_progress(user_id, book_id, "phase3", int((idx - 1) / total * 100),
-                                    f"F3: Analizando capítulo {idx} de {total}" + (f" (+{len(group) - 1} más)" if len(group) > 1 else "") + f" — {head.title[:50]}",
-                                    model="Buscando IA...")
-                    leftovers = list(group)
-                    if len(group) > 1:
-                        try:
-                            res, model_used = await summarize_chapters_batch([(c.title, c.raw_text) for c in group], book.title,
-                                                                             book.author, api_keys=keys, user_id=user_id, book_id=book_id)
-                            leftovers = []
-                            for pos, c in enumerate(group, 1):
-                                if pos in res:
-                                    store(c, res[pos])
-                                else:
-                                    leftovers.append(c)
-                            await db.commit()
-                            update_progress(user_id, book_id, "phase3", int((idx - 1 + len(group)) / total * 100),
-                                            f"F3: Resumidos {len(group) - len(leftovers)} capítulos", model=model_used)
-                        except AIQuotaError:
-                            raise
-                        except Exception as e:
-                            print(f"[WORKER] F3 lote falló, se hace uno a uno: {e}")
-                            leftovers = list(group)
-                    for c in leftovers:
-                        await summarize_single(c, chaps.index(c) + 1)
+                    groups.append(group)
                     i += len(group)
-                    # Con unos cuantos capítulos resumidos ya se puede redactar la sinopsis: no esperar al final
-                    if not syn_tried and sum(1 for c in chaps if c.summary_status == "done") >= min(8, total):
-                        syn_tried = True
-                        await _ensure_synopsis(db, book, keys, user_id, book_id)
-                    await asyncio.sleep(0.5)
+
+                sem = asyncio.Semaphore(AI_CONCURRENCY)
+                stop = asyncio.Event()
+                tasks_ = [asyncio.ensure_future(run_group(g)) for g in groups]
+                settled = total - len(pending)
+                update_progress(user_id, book_id, "phase3", int(settled / max(total, 1) * 100),
+                                f"F3: Resumiendo {len(pending)} capítulos ({len(groups)} llamadas, {AI_CONCURRENCY} a la vez)",
+                                model="Buscando IA...")
+                syn_tried = False
+                last_model = None
+                try:
+                    for fut in asyncio.as_completed(tasks_):
+                        if _check_revocation(user_id, book_id):
+                            stop.set()
+                            for t in tasks_:
+                                t.cancel()
+                            on_done(user_id, book_id)
+                            return
+                        for ch, res, model_used in await fut:
+                            if res:
+                                store(ch, res)
+                                last_model = model_used
+                            else:
+                                ch.summary_status = "error"
+                            settled += 1
+                        await db.commit()
+                        update_progress(user_id, book_id, "phase3", int(settled / max(total, 1) * 100),
+                                        f"F3: {settled} de {total} capítulos resumidos", model=last_model)
+                        # Con unos cuantos resumidos ya se puede redactar la sinopsis: no esperar al final
+                        if not syn_tried and sum(1 for c in chaps if c.summary_status == "done") >= min(8, total):
+                            syn_tried = True
+                            await _ensure_synopsis(db, book, keys, user_id, book_id)
+                except BaseException:
+                    stop.set()
+                    for t in tasks_:
+                        t.cancel()
+                    await asyncio.gather(*tasks_, return_exceptions=True)
+                    await db.commit()  # lo ya resumido se conserva
+                    raise
 
                 await _ensure_synopsis(db, book, keys, user_id, book_id)
                 await _finalize_book_status(db, book)
@@ -473,7 +521,7 @@ def process_book_phase4(self, user_id: str, book_id: str, chain: bool = True, fo
                     return
 
                 update_progress(user_id, book_id, "phase4", 5, "F4: Extrayendo personajes...", model="Buscando IA...")
-                keys = await _get_user_api_keys(user_id)
+                keys = await _get_user_api_keys(user_id, book_id)
                 chaps = (await db.execute(select(Chapter).where(Chapter.book_id == book_id, Chapter.summary_status == "done").order_by(Chapter.order))).scalars().all()
                 pairs = [(c.title, c.summary) for c in chaps if c.summary]
                 all_summaries = "\n\n".join(f"[{t}]\n{s}" for t, s in pairs)
@@ -488,36 +536,51 @@ def process_book_phase4(self, user_id: str, book_id: str, chain: bool = True, fo
                 existing_names = {c.name.lower() for c in existing}
                 targets = char_list[:15]
 
-                for i, c in enumerate(targets):
-                    if _check_revocation(user_id, book_id):
-                        on_done(user_id, book_id)
-                        return
-                    char_name = c["name"]
-                    if char_name.lower() in existing_names and not force:
-                        continue
+                todo = [c for c in targets if force or c["name"].lower() not in existing_names]
+                sem = asyncio.Semaphore(AI_CONCURRENCY)
 
+                async def sheet(c):
+                    """Ficha de un personaje (2 intentos). -> (nombre, ficha|None, modelo)"""
+                    name = c["name"]
+                    low_name, first = name.lower(), name.lower().split()[0]
                     # Contexto del personaje: los capítulos donde aparece (si no, todo el libro)
-                    low_name, first = char_name.lower(), char_name.lower().split()[0]
-                    mention = [f"[{t}]\n{s}" for t, s in pairs if low_name in s.lower() or (len(first) >= 4 and first in s.lower())]
+                    mention = [f"[{t}]\n{s_}" for t, s_ in pairs if low_name in s_.lower() or (len(first) >= 4 and first in s_.lower())]
                     context = "\n\n".join(mention) if mention else all_summaries
+                    async with sem:
+                        for attempt in range(2):
+                            try:
+                                d, m = await analyze_single_character(name, c.get("is_main"), context, book.title,
+                                                                      api_keys=keys, user_id=user_id, book_id=book_id)
+                                return name, d, m
+                            except AIQuotaError:
+                                raise
+                            except Exception as e:
+                                print(f"[WORKER] F4 ficha de {name} intento {attempt + 1}: {e}")
+                        return name, None, None
 
-                    update_progress(user_id, book_id, "phase4", int((i / len(targets)) * 100), f"F4: Ficha de {char_name}", model=m_list)
-                    detail = None
-                    for attempt in range(2):
-                        try:
-                            detail, m_detail = await analyze_single_character(char_name, c.get("is_main"), context, book.title,
-                                                                              api_keys=keys, user_id=user_id, book_id=book_id)
-                            break
-                        except AIQuotaError:
-                            raise
-                        except Exception as e:
-                            print(f"[WORKER] F4 ficha de {char_name} intento {attempt + 1}: {e}")
-                    if detail:
-                        await db.execute(delete(Character).where(Character.book_id == book_id, func.lower(Character.name) == low_name))
-                        db.add(Character(book_id=book_id, **detail))
-                        await db.commit()
-                        update_progress(user_id, book_id, "phase4", int(((i + 1) / len(targets)) * 100), f"F4: Ficha de {char_name} lista", model=m_detail)
-                    await asyncio.sleep(1)
+                update_progress(user_id, book_id, "phase4", 10, f"F4: Fichas de {len(todo)} personajes ({AI_CONCURRENCY} a la vez)", model=m_list)
+                jobs = [asyncio.ensure_future(sheet(c)) for c in todo]
+                done_n = 0
+                try:
+                    for fut in asyncio.as_completed(jobs):
+                        if _check_revocation(user_id, book_id):
+                            for j in jobs:
+                                j.cancel()
+                            on_done(user_id, book_id)
+                            return
+                        name, detail, m_detail = await fut
+                        done_n += 1
+                        if detail:
+                            await db.execute(delete(Character).where(Character.book_id == book_id, func.lower(Character.name) == name.lower()))
+                            db.add(Character(book_id=book_id, **detail))
+                            await db.commit()
+                        update_progress(user_id, book_id, "phase4", int(done_n / max(len(todo), 1) * 100),
+                                        f"F4: {done_n} de {len(todo)} fichas de personaje", model=m_detail)
+                except BaseException:
+                    for j in jobs:
+                        j.cancel()
+                    await asyncio.gather(*jobs, return_exceptions=True)
+                    raise
 
                 await _finalize_book_status(db, book)
                 if chain:
@@ -551,7 +614,7 @@ def process_book_phase5(self, user_id: str, book_id: str, chain: bool = True, fo
                     return
 
                 update_progress(user_id, book_id, "phase5", 10, "F5: Iniciando ensayo y mapa...", model="Buscando IA...")
-                keys = await _get_user_api_keys(user_id)
+                keys = await _get_user_api_keys(user_id, book_id)
                 all_summaries = await _get_summaries_text(db, book_id)
                 if not all_summaries:
                     raise AIError("No hay resúmenes de capítulos para el ensayo")
@@ -606,7 +669,7 @@ def process_book_phase6(self, user_id: str, book_id: str, force: bool = False):
                     on_done(user_id, book_id)
                     return
 
-                keys = await _get_user_api_keys(user_id)
+                keys = await _get_user_api_keys(user_id, book_id)
                 if force or not (book.podcast_script and len(book.podcast_script) > 200):
                     update_progress(user_id, book_id, "phase6", 10, "F6: Creando guion de podcast...", model="Buscando IA...")
                     char_res = await db.execute(select(Character).where(Character.book_id == book_id).limit(5))
@@ -641,23 +704,43 @@ def process_book_phase6(self, user_id: str, book_id: str, force: bool = False):
 
 # --- MANTENIMIENTO Y OTROS ---
 
-@celery_app.task(name="fetch_bibliography_task")
-def fetch_bibliography_task(user_id: str, book_id: str):
-    """Bibliografía del autor en segundo plano, cuando el análisis del libro ya ha terminado."""
+@celery_app.task(name="fetch_author_extras_task")
+def fetch_author_extras_task(user_id: str, book_id: str):
+    """
+    Biografía y bibliografía del autor en segundo plano, cuando el análisis del libro ya ha terminado.
+    Si el autor ya existe en la biblioteca, su biografía NO se rehace (se reutiliza) y solo se actualiza la
+    bibliografía, añadiendo lo nuevo sobre lo que ya había.
+    """
     async def _fb():
         async for db in get_user_db(user_id):
             book = (await db.execute(select(Book).where(Book.id == book_id))).scalar_one_or_none()
-            if not book or not book.author or book.author_bibliography:
+            if not book or not book.author:
                 return
-            from app.services.book_identifier import get_author_bibliography
             keys = await _get_user_api_keys(user_id)
+            from app.services.book_identifier import get_author_bio_rich, get_author_bibliography
+            same = (await db.execute(select(Book).where(func.lower(Book.author) == book.author.lower()))).scalars().all()
+            known_bio = next((b.author_bio for b in same if b.author_bio), None)
+            known_bib = max((b.author_bibliography for b in same if b.author_bibliography), key=len, default=None)
+
+            bio = known_bio
+            if not bio:
+                try:
+                    bio = await get_author_bio_rich(book.author, api_keys=keys)
+                except Exception as e:
+                    print(f"[WORKER] Biografía de {book.author}: {e}")
+            for b in same:
+                if bio and not b.author_bio:
+                    b.author_bio = bio
+            await db.commit()
+
             try:
-                biblio = await get_author_bibliography(book.author, api_keys=keys)
+                biblio = await get_author_bibliography(book.author, api_keys=keys, known=known_bib)
             except Exception as e:
                 print(f"[WORKER] Bibliografía de {book.author}: {e}")
                 return
             if biblio:
-                book.author_bibliography = biblio
+                for b in same:
+                    b.author_bibliography = biblio
                 await db.commit()
     return run_async(_fb())
 

@@ -6,6 +6,7 @@ Phase 1: Identify book and gather metadata.
 4. Download cover image
 5. Get author bibliography with covers via Google Books
 """
+import asyncio
 import httpx
 import re
 import os
@@ -50,7 +51,7 @@ async def identify_book(file_path: str, file_type: str, fallback_title: str, cov
 
     metadata = await search_book_metadata(title, author, api_keys=api_keys, on_stage=stage,
                                           covers_dir=covers_dir, book_id=book_id, file_hints=hints, on_step=on_step,
-                                          with_bibliography=False)  # la bibliografía va al final, en segundo plano
+                                          with_bibliography=False, defer_slow=True)  # lo lento (IA) va al final, en segundo plano
     if file_cover and not metadata.get("cover_local"):
         metadata["cover_local"] = file_cover
     return metadata
@@ -137,30 +138,28 @@ async def extract_file_hints(file_path: str, file_type: str) -> dict:
 
 async def search_book_metadata(title: str, author: Optional[str] = None, api_keys: dict = None, on_stage=None,
                                covers_dir: Optional[str] = None, book_id: Optional[str] = None,
-                               file_hints: Optional[dict] = None, on_step=None, with_bibliography: bool = True) -> dict:
+                               file_hints: Optional[dict] = None, on_step=None, with_bibliography: bool = True,
+                               defer_slow: bool = False) -> dict:
+    """`defer_slow`: deja para el final del análisis lo que gasta IA (sinopsis, biografía, bibliografía)."""
     step = on_step or (lambda _m: None)
     query = f"{title} {author or ''}".strip()
     metadata = {"title": title, "author": author}
     file_hints = file_hints or {}
 
     async with httpx.AsyncClient(timeout=20, follow_redirects=True) as client:
-        step("Buscando el libro en Open Library…")
-        try:
-            ol_data = await search_open_library(client, query)
-            if ol_data:
-                metadata.update(ol_data)
-        except Exception as e:
-            print(f"Open Library error: {e}")
-
-        step("Buscando el libro en Google Books…")
-        try:
-            gb_data = await search_google_books(client, query)
-            if gb_data:
-                for k, v in gb_data.items():
-                    if not metadata.get(k):
-                        metadata[k] = v
-        except Exception as e:
-            print(f"Google Books error: {e}")
+        step("Buscando el libro en Open Library y Google Books…")
+        ol_res, gb_res = await asyncio.gather(search_open_library(client, query), search_google_books(client, query),
+                                              return_exceptions=True)
+        if isinstance(ol_res, Exception):
+            print(f"Open Library error: {ol_res}")
+        elif ol_res:
+            metadata.update(ol_res)
+        if isinstance(gb_res, Exception):
+            print(f"Google Books error: {gb_res}")
+        elif gb_res:
+            for k, v in gb_res.items():
+                if not metadata.get(k):
+                    metadata[k] = v
 
         # Mejorar portada con Google Books zoom=2 si solo tenemos Open Library
         if metadata.get("cover_url") and "covers.openlibrary.org" in metadata["cover_url"]:
@@ -210,7 +209,7 @@ async def search_book_metadata(title: str, author: Optional[str] = None, api_key
                 print(f"Cover error: {e}")
 
         # Sinopsis con la IA de Ajustes si falta o es muy corta
-        if not metadata.get("synopsis") or len(metadata.get("synopsis", "")) < 200:
+        if not defer_slow and (not metadata.get("synopsis") or len(metadata.get("synopsis", "")) < 200):
             step("Redactando la sinopsis con la IA…")
             try:
                 from app.services.ai_analyzer import _call_ai
@@ -241,7 +240,7 @@ Si no conoces este libro, responde solo: DESCONOCIDO."""
 
         author_name = metadata.get("author") or author
         if author_name:
-            if not metadata.get("author_bio"):
+            if not metadata.get("author_bio") and not defer_slow:
                 step("Preparando la biografía del autor (Wikipedia + IA)…")
                 try:
                     bio_data = await search_wikipedia_author(client, author_name, api_keys=api_keys)
@@ -529,7 +528,7 @@ def _is_pack_or_collection(title: str) -> bool:
     return any(re.search(p, title, re.IGNORECASE) for p in patterns)
 
 
-async def get_author_bibliography(author_name: str, api_keys: dict = None, on_step=None) -> list:
+async def get_author_bibliography(author_name: str, api_keys: dict = None, on_step=None, known: list = None) -> list:
     """
     Obtiene bibliografía completa del autor combinando:
       - Google Books (paginado hasta 200 resultados, ES + sin filtro)
@@ -829,6 +828,21 @@ async def get_author_bibliography(author_name: str, api_keys: dict = None, on_st
     # ── Normalizar títulos al castellano y asegurar sinopsis via IA ──────────
     entries = list(seen_norm.values())
 
+    # Bibliografía ya guardada (de este autor en otro libro): lo conocido se conserva tal cual, sin
+    # volver a traducir títulos con la IA; solo se procesan los títulos nuevos
+    known = known or []
+    known_keys = set()
+    for k in known:
+        if k.get("isbn"):
+            known_keys.add("i:" + str(k["isbn"]))
+        known_keys.add("t:" + _normalize_title(k.get("title", "")))
+    if known:
+        nuevos = [e for e in entries
+                  if not (e.get("isbn") and "i:" + str(e["isbn"]) in known_keys)
+                  and "t:" + _normalize_title(e["title"]) not in known_keys]
+        print(f"Bibliografía '{author_name}': {len(known)} ya conocidos, {len(nuevos)} nuevos")
+        entries = nuevos
+
     # OPTIMIZACIÓN CRÍTICA: No usamos IA para cada libro de la bibliografía
     # Esto agotaba la cuota de Gemini/Groq al procesar autores con muchos libros.
     # Solo normalizamos el título si es estrictamente necesario y no tiene sinopsis.
@@ -867,6 +881,8 @@ async def get_author_bibliography(author_name: str, api_keys: dict = None, on_st
     
     result = [e for e in processed if isinstance(e, dict)]
     result.extend(others)
+
+    result.extend(dict(k) for k in known)
 
     # Limpiar campo interno y ordenar por año desc (más moderno primero)
     for e in result:
