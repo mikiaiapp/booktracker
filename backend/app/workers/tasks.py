@@ -191,13 +191,29 @@ async def _ensure_synopsis(db, book, keys, user_id, book_id):
     """Si la ficha sigue sin sinopsis (libro que la IA no conoce), se redacta con el texto del propio libro."""
     if book.synopsis and len(book.synopsis) >= 200:
         return
+    from app.workers.queue_manager import update_progress, bump
     try:
+        # 1) La del editor, de las tiendas online (si no se encontró en la fase 1 o el libro ya estaba identificado)
+        from app.services.book_web import search_web_sources
+        web = {}
+        if bump(user_id, book_id, "syn_web") <= 1:  # una sola vez por análisis: las tiendas limitan las consultas
+            update_progress(user_id, book_id, None, None, "", detail="Buscando la sinopsis del editor en tiendas online…")
+            web = await search_web_sources(book.title, book.author)
+        if web.get("synopsis") and len(web["synopsis"]) >= 150:
+            book.synopsis = web["synopsis"]
+            if web.get("isbn") and not book.isbn:
+                book.isbn = web["isbn"]
+            await db.commit()
+            return
+    except Exception as e:
+        print(f"[WORKER] Sinopsis en tiendas online: {e}")
+    try:
+        # 2) Si no aparece, se redacta con el texto del propio libro
         chaps = (await db.execute(select(Chapter).where(Chapter.book_id == book_id, Chapter.summary_status == "done")
                                   .order_by(Chapter.order).limit(12))).scalars().all()
         text = "\n\n".join(f"[{c.title}]\n{c.summary}" for c in chaps if c.summary)
         if not text:
             return
-        from app.workers.queue_manager import update_progress
         update_progress(user_id, book_id, None, None, "", detail="Redactando la sinopsis con los primeros capítulos…")
         syn, _m = await generate_synopsis(book.title, book.author or "autor desconocido", text,
                                           api_keys=keys, user_id=user_id, book_id=book_id)

@@ -43,7 +43,7 @@ Para que BookTracker pueda "leer" y "pensar", necesita una llave de acceso:
 5.  ¡Listo! Ya puedes subir tu primer libro.
 
 ### Cómo analiza un libro (6 fases)
-1. **Identificación:** título, autor, carátula y sinopsis (del propio EPUB/PDF y de bibliotecas online; si falta, la redacta la IA). Cada dato se guarda en cuanto se obtiene, sin esperar a la biografía ni a la bibliografía del autor.
+1. **Identificación:** título, autor, carátula y sinopsis (del propio EPUB/PDF, de Open Library y Google Books, y de tiendas online —Amazon.es y TodosTusLibros, que dan la carátula en alta resolución y la sinopsis del editor—; si aun así falta la sinopsis, la redacta la IA con el texto del libro). Las tiendas limitan las consultas automáticas: si no responden, el análisis continúa sin ellas. Cada dato se guarda en cuanto se obtiene, sin esperar a la biografía ni a la bibliografía del autor.
 2. **Estructura:** capítulos según el índice del libro (los archivos internos del EPUB que no son capítulos se unen al anterior).
 3. **Resúmenes:** varios capítulos cortos por llamada; los largos se dividen según el contexto del modelo. Un capítulo que falla 3 veces se marca como fallido y el análisis continúa (se ve en la ficha).
 4. **Personajes**, 5. **Ensayo y mapa mental**, 6. **Podcast**.

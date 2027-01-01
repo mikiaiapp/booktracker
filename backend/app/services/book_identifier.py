@@ -176,8 +176,26 @@ async def search_book_metadata(title: str, author: Optional[str] = None, api_key
             except Exception as e:
                 print(f"GB cover upgrade error: {e}")
 
+        # Tiendas online (Amazon.es, TodosTusLibros): carátula buena y sinopsis real del editor,
+        # sobre todo en novedades y libros en español que Open Library / Google Books no traen
+        file_syn = file_hints.get("description") or ""
+        have_syn = max(len(metadata.get("synopsis") or ""), len(file_syn))
+        if have_syn < 400 or not metadata.get("cover_url") or "openlibrary.org" in (metadata.get("cover_url") or ""):
+            step("Buscando carátula y sinopsis en tiendas online (Amazon, TodosTusLibros)…")
+            try:
+                from app.services.book_web import search_web_sources
+                web = await search_web_sources(metadata.get("title") or title, metadata.get("author") or author)
+                if web.get("cover_url"):
+                    metadata["cover_url"] = web["cover_url"]
+                if web.get("synopsis") and len(web["synopsis"]) > have_syn:
+                    metadata["synopsis"] = web["synopsis"]
+                if web.get("isbn") and not metadata.get("isbn"):
+                    metadata["isbn"] = web["isbn"]
+            except Exception as e:
+                print(f"Tiendas online: {e}")
+
         # La descripción del propio archivo vale si es mejor que la de las bibliotecas online
-        desc = file_hints.get("description") or ""
+        desc = file_syn
         if len(desc) > len(metadata.get("synopsis") or ""):
             metadata["synopsis"] = desc
 
