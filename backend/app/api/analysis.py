@@ -661,10 +661,23 @@ async def _get_tts_lock(cache_key: str) -> asyncio.Lock:
         return _tts_locks[cache_key]
 
 
+def _mindmap_text(mm, title: str = "") -> str:
+    """El mapa mental como texto para leerlo en voz alta: una frase por rama."""
+    if not isinstance(mm, dict):
+        return ""
+    parts = [f"Mapa mental de {mm.get('center') or title}."]
+    for br in mm.get("branches") or []:
+        if not isinstance(br, dict):
+            continue
+        kids = [str(k) for k in (br.get("children") or []) if k]
+        parts.append(f"{br.get('label', '')}." + (" " + "; ".join(kids) + "." if kids else ""))
+    return " ".join(parts) if len(parts) > 1 else ""
+
+
 @router.get("/{book_id}/tts/audio")
 async def get_tts_audio(
     book_id: str,
-    type: str,  # 'synopsis', 'global_summary', 'chapter', 'character'
+    type: str,  # 'synopsis', 'author', 'global_summary', 'mindmap', 'chapter', 'character'
     request: Request,
     chapter_id: Optional[str] = None,
     character_id: Optional[str] = None,
@@ -763,6 +776,10 @@ async def get_tts_audio(
                         text_to_speak = source_book.synopsis or book.synopsis or ""
                     elif type == "global_summary":
                         text_to_speak = source_book.global_summary or book.global_summary or ""
+                    elif type == "author":
+                        text_to_speak = source_book.author_bio or book.author_bio or ""
+                    elif type == "mindmap":
+                        text_to_speak = _mindmap_text(source_book.mindmap_data or book.mindmap_data, book.title)
                     elif type == "chapter":
                         if not chapter_id:
                             raise HTTPException(400, "chapter_id is required for type=chapter")
@@ -878,6 +895,10 @@ async def get_tts_audio(
                 text_to_speak = source_book.synopsis or ""
             elif type == "global_summary":
                 text_to_speak = source_book.global_summary or ""
+            elif type == "author":
+                text_to_speak = source_book.author_bio or ""
+            elif type == "mindmap":
+                text_to_speak = _mindmap_text(source_book.mindmap_data, source_book.title)
             elif type == "chapter":
                 if not chapter_id:
                     raise HTTPException(400, "chapter_id is required for type=chapter")
@@ -974,6 +995,10 @@ async def get_tts_audio(
             cache_filename = f"tts_{safe_source_id}_synopsis_{voice}"
         elif type == "global_summary":
             cache_filename = f"tts_{safe_source_id}_global_summary_{voice}"
+        elif type == "author":
+            cache_filename = f"tts_{safe_source_id}_author_{voice}"
+        elif type == "mindmap":
+            cache_filename = f"tts_{safe_source_id}_mindmap_{voice}"
         elif type == "chapter":
             cache_filename = f"tts_{safe_source_id}_chapter_{safe_ch_id}_{voice}"
         elif type == "character":

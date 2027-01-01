@@ -2660,3 +2660,11 @@
   transform: translateX(20px);
 }
 
+
+/* Controles de escucha en la cabecera del libro: siempre visibles si hay algo que escuchar */
+.hero-playback-controls { align-items: center; flex-wrap: wrap; }
+.hero-playback-controls .playback-btn-premium:disabled { opacity: 0.35; cursor: default; }
+.hero-continuous { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; cursor: pointer; user-select: none; padding: 0 0.4rem; }
+.hero-continuous input { accent-color: var(--gold, #c9a96e); cursor: pointer; }
+.hero-now-playing { font-size: 0.78rem; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.85; padding-right: 0.4rem; }
+@media (max-width: 768px) { .hero-now-playing { max-width: 100%; flex-basis: 100%; } }
