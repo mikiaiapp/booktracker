@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel
 from typing import Optional
+import secrets
 from app.core.security import get_current_user
 from app.core.database import get_global_db
 from app.models.user import User
@@ -56,6 +57,26 @@ async def get_profile(
         "tts_voice": getattr(current_user, 'tts_voice', 'alloy') or 'alloy',
         "tts_speed": getattr(current_user, 'tts_speed', '1.0') or '1.0',
     }
+
+async def _new_shortcut_token(user: User, db: AsyncSession) -> str:
+    user.shortcut_token = secrets.token_urlsafe(24)
+    await db.merge(user)
+    await db.commit()
+    return user.shortcut_token
+
+@router.get("/shortcut-token")
+async def get_shortcut_token(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_global_db)
+):
+    return {"token": current_user.shortcut_token or await _new_shortcut_token(current_user, db)}
+
+@router.post("/shortcut-token")
+async def reset_shortcut_token(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_global_db)
+):
+    return {"token": await _new_shortcut_token(current_user, db)}
 
 @router.get("/settings")
 async def get_settings(current_user: User = Depends(get_current_user)):

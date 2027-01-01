@@ -58,7 +58,8 @@ async def init_global_db():
             ("tts_speed", "TEXT DEFAULT '1.0'"),
             ("verification_token", "TEXT"),
             ("reset_token", "TEXT"),
-            ("reset_expires", "DATETIME")
+            ("reset_expires", "DATETIME"),
+            ("shortcut_token", "TEXT")
         ]
         for col_name, col_type in cols:
             try: 

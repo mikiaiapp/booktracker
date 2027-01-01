@@ -2,9 +2,10 @@ import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { useAuthStore } from '../store/authStore'
-import { Key, Shield, ShieldOff, Eye, EyeOff, ArrowLeft, CheckCircle, LogOut, ChevronRight } from 'lucide-react'
+import { Key, Shield, ShieldOff, Eye, EyeOff, ArrowLeft, CheckCircle, LogOut, ChevronRight, Smartphone } from 'lucide-react'
 import { api } from '../utils/api'
 import PasskeysCard from '../components/PasskeysCard'
+import ShortcutCard from '../components/ShortcutCard'
 import './ProfilePage.css'
 
 export default function ProfilePage() {
@@ -224,6 +225,14 @@ export default function ProfilePage() {
               <h3 style={{ margin: 0 }}>Face ID / huella (claves de acceso)</h3>
             </div>
             <PasskeysCard />
+          </div>
+
+          <div className="premium-card">
+            <div className="section-header" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1.5rem' }}>
+              <Smartphone size={18} color="var(--gold)" />
+              <h3 style={{ margin: 0 }}>Atajo para iPhone / iPad</h3>
+            </div>
+            <ShortcutCard />
           </div>
         </div>
       </div>

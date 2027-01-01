@@ -1,10 +1,13 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Header, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from pydantic import BaseModel
 from typing import Optional, List
 import os
 import uuid
+import base64
+import binascii
+import io
 import aiofiles
 
 from app.core.config import settings
@@ -104,6 +107,53 @@ async def upload_book(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    return await _register_upload(file, current_user, db)
+
+
+class ShortcutUpload(BaseModel):
+    filename: str = ""
+    base64Data: str
+
+
+@router.post("/shortcut-upload", status_code=201)
+async def shortcut_upload(
+    data: ShortcutUpload,
+    authorization: str = Header(""),
+    global_db: AsyncSession = Depends(get_global_db),
+):
+    """Alta de un libro desde el atajo del iPhone (hoja de compartir)."""
+    user = None
+    token = authorization.removeprefix("Bearer ").strip()
+    if token:
+        result = await global_db.execute(select(User).where(User.shortcut_token == token))
+        user = result.scalar_one_or_none()
+    if not user or not user.is_active:
+        raise HTTPException(401, "Clave del atajo no válida")
+
+    try:
+        # Atajos puede partir el Base64 en líneas
+        content = base64.b64decode("".join(data.base64Data.split()), validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(400, "El archivo no ha llegado en Base64 válido")
+    if not content:
+        raise HTTPException(400, "El archivo está vacío")
+
+    # iOS suele mandar el nombre sin extensión: se deduce de la cabecera del fichero
+    name = os.path.basename(data.filename.strip()) or "Libro compartido"
+    if not name.lower().endswith((".pdf", ".epub")):
+        if content.startswith(b"%PDF"):
+            name += ".pdf"
+        elif content.startswith(b"PK") and b"application/epub+zip" in content[:200]:
+            name += ".epub"
+        else:
+            raise HTTPException(400, "Solo se admiten archivos PDF y EPUB")
+
+    file = UploadFile(file=io.BytesIO(content), filename=name)
+    async for db in get_user_db(user.id):
+        return await _register_upload(file, user, db)
+
+
+async def _register_upload(file: UploadFile, current_user: User, db: AsyncSession):
     # Validate file type
     print(f"[API] Iniciando subida de: {file.filename}")
     if not file.filename:
