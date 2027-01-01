@@ -21,14 +21,34 @@ const PROVIDER_CARD = {
 }
 const fmtCtx = (n) => (n >= 1e6 ? `${Math.round(n / 1e5) / 10} M` : `${Math.round(n / 1000)} k`) + ' tokens'
 
-const VOICES = [
-  { id: 'alloy', name: 'Alloy', desc: 'Voz equilibrada y neutra (Unisex)' },
-  { id: 'echo', name: 'Echo', desc: 'Voz masculina cálida y clara' },
-  { id: 'fable', name: 'Fable', desc: 'Voz dramática y con acento británico' },
-  { id: 'onyx', name: 'Onyx', desc: 'Voz masculina profunda y autoritaria' },
-  { id: 'nova', name: 'Nova', desc: 'Voz femenina enérgica y profesional' },
-  { id: 'shimmer', name: 'Shimmer', desc: 'Voz femenina dulce y profesional' },
+const OPENAI_VOICES = [
+  { id: 'alloy', name: 'Alloy', desc: 'Equilibrada y neutra' },
+  { id: 'echo', name: 'Echo', desc: 'Masculina, cálida y clara' },
+  { id: 'fable', name: 'Fable', desc: 'Dramática, acento británico' },
+  { id: 'onyx', name: 'Onyx', desc: 'Masculina, profunda y autoritaria' },
+  { id: 'nova', name: 'Nova', desc: 'Femenina, enérgica y profesional' },
+  { id: 'shimmer', name: 'Shimmer', desc: 'Femenina, dulce y profesional' },
 ]
+// Voces de Gemini: gratis con tu clave de Gemini (con los límites diarios de Google)
+const GEMINI_VOICES = [
+  { id: 'Kore', name: 'Kore', desc: 'Femenina · firme y clara' },
+  { id: 'Zephyr', name: 'Zephyr', desc: 'Femenina · brillante' },
+  { id: 'Leda', name: 'Leda', desc: 'Femenina · juvenil' },
+  { id: 'Aoede', name: 'Aoede', desc: 'Femenina · ligera y fresca' },
+  { id: 'Callirrhoe', name: 'Callirrhoe', desc: 'Femenina · tranquila' },
+  { id: 'Despina', name: 'Despina', desc: 'Femenina · suave' },
+  { id: 'Erinome', name: 'Erinome', desc: 'Femenina · clara y precisa' },
+  { id: 'Sulafat', name: 'Sulafat', desc: 'Femenina · cálida' },
+  { id: 'Gacrux', name: 'Gacrux', desc: 'Femenina · madura' },
+  { id: 'Puck', name: 'Puck', desc: 'Masculina · animada' },
+  { id: 'Charon', name: 'Charon', desc: 'Masculina · informativa' },
+  { id: 'Fenrir', name: 'Fenrir', desc: 'Masculina · entusiasta' },
+  { id: 'Orus', name: 'Orus', desc: 'Masculina · firme' },
+  { id: 'Algieba', name: 'Algieba', desc: 'Masculina · suave' },
+  { id: 'Achird', name: 'Achird', desc: 'Masculina · amistosa' },
+  { id: 'Sadaltager', name: 'Sadaltager', desc: 'Masculina · experta' },
+]
+const VOICES = [...GEMINI_VOICES, ...OPENAI_VOICES]
 
 const PROVIDERS = [
   {
@@ -93,47 +113,38 @@ export default function APISettingsPage({ embedded = false }) {
   const sampleAudioRef = useRef(null)
   const audioCacheRef = useRef({})
 
-  // Pre-cargar todos los audios de muestra al montar para reproducción instantánea
-  useEffect(() => {
-    const token = localStorage.getItem('bt_token')
-    if (!token) return
-    
-    VOICES.forEach(voice => {
-      const url = `/api/analysis/tts/sample?voice=${voice.id}&token=${encodeURIComponent(token)}`
-      const audio = new Audio(url)
-      audio.preload = "auto"
-      audioCacheRef.current[voice.id] = audio
-    })
-
-    return () => {
-      if (sampleAudioRef.current) {
-        sampleAudioRef.current.pause()
-      }
-      Object.values(audioCacheRef.current).forEach(audio => {
-        try {
-          audio.pause()
-        } catch (e) {}
-      })
-    }
+  // Al salir de la pantalla se para la muestra que suene
+  useEffect(() => () => {
+    try { sampleAudioRef.current?.pause() } catch (e) {}
   }, [])
 
-  const playVoiceSample = useCallback((voiceId, speedVal) => {
-    if (sampleAudioRef.current) {
-      sampleAudioRef.current.pause()
-    }
+  const playVoiceSample = useCallback(async (voiceId, speedVal) => {
+    try { sampleAudioRef.current?.pause() } catch (e) {}
 
     let audio = audioCacheRef.current[voiceId]
     if (!audio) {
       const token = localStorage.getItem('bt_token')
-      const url = `/api/analysis/tts/sample?voice=${voiceId}&token=${encodeURIComponent(token)}`
-      audio = new Audio(url)
-      audio.preload = "auto"
-      audioCacheRef.current[voiceId] = audio
+      const tId = toast.loading('Generando muestra de la voz…')
+      try {
+        const r = await fetch(`/api/analysis/tts/sample?voice=${voiceId}&token=${encodeURIComponent(token)}`)
+        if (!r.ok) {
+          const j = await r.json().catch(() => ({}))
+          toast.error(j.detail || 'No se pudo generar la muestra de esta voz', { id: tId })
+          return
+        }
+        const blob = await r.blob()
+        toast.dismiss(tId)
+        audio = new Audio(URL.createObjectURL(blob))
+        audioCacheRef.current[voiceId] = audio
+      } catch (e) {
+        toast.error('No se pudo generar la muestra de esta voz', { id: tId })
+        return
+      }
     }
 
     audio.playbackRate = parseFloat(speedVal || '1.0') || 1.0
     audio.currentTime = 0
-    audio.play().catch(e => console.warn("Muestra de audio bloqueada por autoplay:", e))
+    audio.play().catch(e => console.warn('Muestra de audio bloqueada por autoplay:', e))
     sampleAudioRef.current = audio
   }, [])
 
@@ -372,30 +383,39 @@ export default function APISettingsPage({ embedded = false }) {
           </div>
           
           <div style={{ marginBottom: '2rem' }}>
-            <label className="premium-label" style={{ marginBottom: '0.75rem', display: 'block' }}>Voz de Lectura (OpenAI)</label>
-            <div className="model-grid-luxury" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
-              {VOICES.map(voice => {
-                const isActive = settings.tts_voice === voice.id
-                return (
-                  <label key={voice.id} className={`luxury-card ${isActive ? 'active' : ''}`}>
-                    <input type="radio" name="tts_voice" value={voice.id}
-                      checked={isActive}
-                      onChange={() => handleVoiceChange(voice.id)}
-                      style={{ display: 'none' }}
-                    />
-                    <div className="luxury-card-header">
-                      <span className="luxury-name">{voice.name}</span>
-                    </div>
-                    <div className="luxury-desc">{voice.desc}</div>
-                    {isActive && <div className="luxury-check">SELECCIONADA ✓</div>}
-                  </label>
-                )
-              })}
-            </div>
+            {[
+              { id: 'gemini', title: 'Gemini · gratis con tu clave de Gemini', note: 'Voces naturales. La capa gratuita de Google tiene límites diarios; si se agotan, prueba más tarde o elige una voz de OpenAI.', list: GEMINI_VOICES, has: settings.has_gemini, falta: 'Añade tu clave de Gemini más arriba para usar estas voces.' },
+              { id: 'openai', title: 'OpenAI · de pago', note: 'Se factura por caracteres leídos con el saldo de tu clave de OpenAI.', list: OPENAI_VOICES, has: settings.has_openai, falta: 'Añade tu clave de OpenAI más arriba para usar estas voces.' },
+            ].map(group => (
+              <div key={group.id} style={{ marginBottom: '1.5rem', opacity: group.has ? 1 : 0.6 }}>
+                <label className="premium-label" style={{ marginBottom: '0.25rem', display: 'block' }}>{group.title}</label>
+                <p style={{ fontSize: '0.8rem', margin: '0 0 0.75rem', color: 'var(--mist)' }}>{group.has ? group.note : group.falta}</p>
+                <div className="model-grid-luxury" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))' }}>
+                  {group.list.map(voice => {
+                    const isActive = settings.tts_voice === voice.id
+                    return (
+                      <label key={voice.id} className={`luxury-card ${isActive ? 'active' : ''}`}>
+                        <input type="radio" name="tts_voice" value={voice.id}
+                          checked={isActive}
+                          onChange={() => handleVoiceChange(voice.id)}
+                          style={{ display: 'none' }}
+                        />
+                        <div className="luxury-card-header">
+                          <span className="luxury-name">{voice.name}</span>
+                        </div>
+                        <div className="luxury-desc">{voice.desc}</div>
+                        {isActive && <div className="luxury-check">SELECCIONADA ✓</div>}
+                      </label>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
+            <p style={{ fontSize: '0.8rem', color: 'var(--mist)' }}>Pulsa una voz para oír una muestra. El audio se genera la primera vez que lo escuchas y se guarda para no repetirlo. El podcast usa dos voces (Ana y Carlos); con Gemini, la tuya y otra que le acompaña.</p>
           </div>
 
           <div>
-            <label className="premium-label" style={{ marginBottom: '0.75rem', display: 'block' }}>Velocidad de Lectura</label>
+            <label className="premium-label" style={{ marginBottom: '0.75rem', display: 'block' }}>Velocidad de lectura</label>
             <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
               <input 
                 type="range" 

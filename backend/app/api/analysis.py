@@ -619,8 +619,8 @@ async def get_tts_sample(
     if not current_user:
         raise credentials_exception
 
-    allowed_voices = {"alloy", "echo", "fable", "onyx", "nova", "shimmer"}
-    if voice not in allowed_voices:
+    from app.services.tts_service import OPENAI_VOICES, GEMINI_VOICES, engine_for, synthesize_gemini_text, TTSQuotaError
+    if voice not in OPENAI_VOICES and voice not in GEMINI_VOICES:
         raise HTTPException(400, "Voice not allowed")
 
     samples_dir = os.path.join(settings.AUDIO_DIR, "samples")
@@ -628,20 +628,35 @@ async def get_tts_sample(
     final_path = os.path.join(samples_dir, f"sample_{voice}_v2.mp3")
 
     if not os.path.exists(final_path):
-        keys = {
-            "openai": current_user.openai_api_key,
-            "gemini": current_user.gemini_api_key
-        }
-        text_to_speak = f"Hola, soy la voz {voice.title()}."
-        temp_path = final_path + ".tmp"
-        
-        from fastapi.responses import StreamingResponse
-        from app.services.tts_service import stream_synthesize_text
+        if engine_for(voice) == "gemini":
+            gkey = (current_user.gemini_api_key or "").strip()
+            if not gkey:
+                raise HTTPException(400, "Para oír las voces de Gemini necesitas tu clave de Gemini (Ajustes → IA).")
+            temp_path = final_path + ".tmp"
+            try:
+                await synthesize_gemini_text(f"Hola, soy {voice}. Así sonará la lectura de tus libros.", temp_path, gkey, voice)
+                os.replace(temp_path, final_path)
+            except TTSQuotaError as e:
+                raise HTTPException(429, str(e))
+            except Exception as e:
+                if os.path.exists(temp_path):
+                    os.remove(temp_path)
+                raise HTTPException(500, f"No se pudo generar la muestra: {e}")
+        else:
+            keys = {
+                "openai": current_user.openai_api_key,
+                "gemini": current_user.gemini_api_key
+            }
+            text_to_speak = f"Hola, soy la voz {voice.title()}."
+            temp_path = final_path + ".tmp"
 
-        return StreamingResponse(
-            stream_synthesize_text(text_to_speak, temp_path, final_path, api_keys=keys, voice=voice),
-            media_type="audio/mpeg"
-        )
+            from fastapi.responses import StreamingResponse
+            from app.services.tts_service import stream_synthesize_text
+
+            return StreamingResponse(
+                stream_synthesize_text(text_to_speak, temp_path, final_path, api_keys=keys, voice=voice),
+                media_type="audio/mpeg"
+            )
 
     headers = {
         "Cache-Control": "private, max-age=86400"
@@ -698,7 +713,7 @@ async def get_tts_audio(
     from app.core.config import settings
     from app.models.user import User
     from app.core.database import _global_session_factory, get_user_db
-    from app.services.tts_service import synthesize_text
+    from app.services.tts_service import synthesize_text, resolve_voice
 
     credentials_exception = HTTPException(
         status_code=401,
@@ -745,7 +760,10 @@ async def get_tts_audio(
         chapter = None
         character = None
         text_to_speak = ""
-        voice = getattr(current_user, 'tts_voice', 'alloy') or 'alloy'
+        from app.services.tts_service import resolve_voice
+        voice = resolve_voice(getattr(current_user, 'tts_voice', None) or 'alloy',
+                              bool((current_user.gemini_api_key or '').strip()),
+                              bool((current_user.openai_api_key or '').strip()))
 
         if is_shared:
             source_book_id = original_book_id
@@ -991,6 +1009,17 @@ async def get_tts_audio(
         safe_char_id = re.sub(r'[^a-zA-Z0-9_\-]', '_', raw_char_id)
         safe_source_id = re.sub(r'[^a-zA-Z0-9_\-]', '_', str(source_book_id).strip())
 
+        # Claves de voz: las del propio usuario y, si el libro es compartido, las del propietario (nunca las del servidor)
+        def _is_sk(k):
+            return bool(k and isinstance(k, str) and (k.strip().startswith("sk-") or len(k.strip()) > 20))
+        gemini_key = next((c.strip() for c in (
+            current_user.gemini_api_key if _is_sk(current_user.gemini_api_key) else None,
+            owner_user.gemini_api_key if owner_user and _is_sk(owner_user.gemini_api_key) else None) if c), None)
+        openai_key = next((c.strip() for c in (
+            current_user.openai_api_key if _is_sk(current_user.openai_api_key) else None,
+            owner_user.openai_api_key if owner_user and _is_sk(owner_user.openai_api_key) else None) if c), None)
+        voice = resolve_voice(voice, bool(gemini_key), bool(openai_key))
+
         if type == "synopsis":
             cache_filename = f"tts_{safe_source_id}_synopsis_{voice}"
         elif type == "global_summary":
@@ -1092,23 +1121,17 @@ async def get_tts_audio(
             )
 
         # 5. Si no existe audio en caché, se debe sintetizar a disco y servir vía FileResponse (soporte completo de Range y Content-Length)
-        def _is_sk(k):
-            return bool(k and isinstance(k, str) and (k.strip().startswith("sk-") or len(k.strip()) > 20))
-
-        # Se usa la clave de OpenAI del propio usuario y, si el libro está compartido, la del propietario del libro.
-        # Nunca la del servidor ni la de otros usuarios.
-        candidates = [
-            current_user.openai_api_key if _is_sk(current_user.openai_api_key) else None,
-            (owner_user.openai_api_key if owner_user and _is_sk(owner_user.openai_api_key) else None),
-        ]
-        openai_key = next((c.strip() for c in candidates if c), None)
-
-        if not openai_key:
-            print(f"[API] get_tts_audio: No hay OpenAI API key para {cache_filename}")
-            raise HTTPException(
-                400,
-                "No hay audio en caché generado previamente para este apartado y ni tú (menú de usuario → Claves de IA) ni el propietario del libro tenéis configurada una API Key de OpenAI para generarlo en tiempo real."
-            )
+        from app.services.tts_service import engine_for, TTSQuotaError
+        engine = engine_for(voice)
+        if not (gemini_key if engine == "gemini" else openai_key):
+            print(f"[API] get_tts_audio: No hay clave de {engine} para {cache_filename}")
+            if engine == "gemini":
+                detalle = ("No hay audio generado para este apartado y ni tú ni el propietario del libro tenéis una clave de Gemini. "
+                           "Añádela en Ajustes → Inteligencia artificial.")
+            else:
+                detalle = ("No hay audio generado para este apartado y ni tú ni el propietario del libro tenéis una clave de OpenAI. "
+                           "Añádela en Ajustes → Inteligencia artificial, o elige una voz de Gemini (gratis con tu clave de Gemini).")
+            raise HTTPException(400, detalle)
 
         final_path = os.path.join(user_audio_dir, f"{cache_filename}.mp3")
 
@@ -1129,8 +1152,8 @@ async def get_tts_audio(
             from app.services.tts_service import synthesize_text
 
             try:
-                print(f"[API] get_tts_audio: Sintetizando {cache_filename} con OpenAI ({voice})...")
-                await synthesize_text(text_to_speak, temp_path, api_keys={"openai": openai_key}, voice=voice)
+                print(f"[API] get_tts_audio: Sintetizando {cache_filename} con {engine} ({voice})...")
+                await synthesize_text(text_to_speak, temp_path, api_keys={"openai": openai_key, "gemini": gemini_key}, voice=voice)
                 if os.path.exists(temp_path) and os.path.getsize(temp_path) > 1000:
                     if os.path.exists(final_path):
                         try:
@@ -1148,6 +1171,13 @@ async def get_tts_audio(
                     raise RuntimeError(f"El archivo generado para {cache_filename} está vacío o es inválido")
             except HTTPException:
                 raise
+            except TTSQuotaError as e:
+                if os.path.exists(temp_path):
+                    try:
+                        os.remove(temp_path)
+                    except Exception:
+                        pass
+                raise HTTPException(429, str(e))
             except Exception as e:
                 print(f"[API TTS ERROR] Fallo al sintetizar {cache_filename}: {e}")
                 if os.path.exists(temp_path):

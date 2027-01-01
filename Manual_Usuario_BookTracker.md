@@ -101,8 +101,9 @@ En la cabecera puedes puntuar con estrellas, marcar el estado de lectura, **gene
 ---
 
 ## 7. Escuchar el libro
-Casi todo se puede escuchar en voz alta (hace falta clave de OpenAI; el audio se guarda para no volver a generarlo).
+Casi todo se puede escuchar en voz alta (hace falta clave de Gemini —voces gratuitas con los límites de Google— o de OpenAI —de pago—; el audio se guarda para no volver a generarlo).
 
+*   **Voz y velocidad:** en *Ajustes → Inteligencia artificial* eliges entre 16 voces de Gemini y 6 de OpenAI; pulsa una para oír una muestra. Si Google agota la cuota gratuita del día, verás un aviso: prueba más tarde o usa una voz de OpenAI.
 *   **En cada apartado** hay un botón **Escuchar**: sinopsis, biografía del autor, cada capítulo, cada personaje, resumen global, mapa mental y podcast. Mientras suena aparecen **Pausar** y **Parar**.
 *   **En la cabecera del libro** están siempre **play/pausa** y **parar**: controlan lo que suene, también el podcast, aunque cambies de pestaña. Si no suena nada, **play** reanuda lo último o empieza el apartado que estás viendo. Al lado se muestra qué está sonando.
 *   **Seguir:** con la casilla activada, al acabar un apartado pasa al siguiente: *Sinopsis → Autor → Capítulos → Personajes → Resumen global → Mapa mental*. Los capítulos y los personajes avanzan de uno en uno automáticamente.

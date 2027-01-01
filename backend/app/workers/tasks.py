@@ -62,6 +62,7 @@ async def _get_user_api_keys(user_id: str, book_id: str = None) -> dict:
                     "openai": user.openai_api_key,
                     "groq": getattr(user, 'groq_api_key', None),
                     "preferred_model": user.preferred_model,
+                    "tts_voice": getattr(user, "tts_voice", None),
                     "_uid": user_id, "_bid": book_id,  # para mostrar en la cola qué modelo trabaja
                 }
     except Exception as e:

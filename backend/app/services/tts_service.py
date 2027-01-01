@@ -1,14 +1,200 @@
 """
-Text-to-Speech service for podcast generation.
-Uses OpenAI TTS (tts-1 model) as default - most cost-effective.
-Generates two-voice dialogue: different voices for ANA and CARLOS.
+Servicio de voz (TTS) de BookTracker: lecturas, sinopsis, capítulos y podcast.
+
+Dos motores, elegidos por la VOZ que el usuario marca en Ajustes:
+  · Gemini (gratis con la clave de Gemini del usuario, con los límites de su capa gratuita): voces naturales; el podcast usa
+    dos voces a la vez (ANA y CARLOS).
+  · OpenAI (de pago, modelo tts-1).
+La velocidad no se toca en el servidor: la aplica el reproductor (playbackRate).
 """
 import os
 import re
 import asyncio
+import base64
+import shutil
+import subprocess
 import tempfile
-from typing import List, Tuple
+import time
+from typing import List, Tuple, Optional
+import httpx
 from app.core.config import settings
+
+# Voces de OpenAI y de Gemini (nombre -> (género, descripción)). El motor sale del nombre de la voz.
+OPENAI_VOICES = {"alloy", "echo", "fable", "onyx", "nova", "shimmer"}
+GEMINI_VOICES = {
+    "Kore": ("f", "Firme y clara"), "Zephyr": ("f", "Brillante"), "Leda": ("f", "Juvenil"),
+    "Aoede": ("f", "Ligera y fresca"), "Callirrhoe": ("f", "Tranquila"), "Despina": ("f", "Suave"),
+    "Erinome": ("f", "Clara y precisa"), "Sulafat": ("f", "Cálida"), "Gacrux": ("f", "Madura"),
+    "Puck": ("m", "Animada"), "Charon": ("m", "Informativa"), "Fenrir": ("m", "Entusiasta"),
+    "Orus": ("m", "Firme"), "Algieba": ("m", "Suave"), "Achird": ("m", "Amistosa"),
+    "Sadaltager": ("m", "Experta"),
+}
+DEFAULT_GEMINI_VOICE = "Kore"
+DEFAULT_OPENAI_VOICE = "nova"
+GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
+GEMINI_TTS_FALLBACK_MODEL = "gemini-2.5-flash-preview-tts"
+
+
+class TTSQuotaError(RuntimeError):
+    """La cuota de voz del proveedor está agotada (habitual en la capa gratuita de Gemini)."""
+
+
+def engine_for(voice: str) -> str:
+    return "gemini" if voice in GEMINI_VOICES else "openai"
+
+
+def _clean_key(k) -> str:
+    return str(k or "").strip().strip('"').strip("'")
+
+
+def resolve_voice(voice: Optional[str], have_gemini: bool, have_openai: bool) -> str:
+    """La voz elegida si su motor tiene clave; si no, la de reserva del otro motor (para que no falle en silencio)."""
+    v = voice if (voice in GEMINI_VOICES or voice in OPENAI_VOICES) else DEFAULT_OPENAI_VOICE
+    if engine_for(v) == "gemini" and not have_gemini and have_openai:
+        return DEFAULT_OPENAI_VOICE
+    if engine_for(v) == "openai" and not have_openai and have_gemini:
+        return DEFAULT_GEMINI_VOICE
+    return v
+
+
+# ── Gemini TTS ────────────────────────────────────────────────────────────────
+
+_GEMINI_MODEL_CACHE = {"model": None, "ts": 0.0, "key": ""}
+
+
+async def _gemini_tts_model(client: httpx.AsyncClient, key: str) -> str:
+    """Modelo de voz de Gemini disponible para esta clave (se pregunta a la API; caché de 24 h)."""
+    c = _GEMINI_MODEL_CACHE
+    if c["model"] and c["key"] == key and time.time() - c["ts"] < 86400:
+        return c["model"]
+    model = GEMINI_TTS_FALLBACK_MODEL
+    try:
+        r = await client.get(f"{GEMINI_BASE}/models", params={"pageSize": 200}, headers={"x-goog-api-key": key})
+        if r.status_code == 200:
+            names = [m["name"].replace("models/", "") for m in r.json().get("models", [])
+                     if "tts" in m.get("name", "") and "generateContent" in (m.get("supportedGenerationMethods") or [])]
+            # preferencia: flash (más rápido y con mejor cuota) sobre pro; estables sobre preview
+            names.sort(key=lambda n: (("flash" not in n), ("preview" in n), n))
+            if names:
+                model = names[0]
+    except Exception as e:
+        print(f"[TTS] No se pudo listar los modelos de voz de Gemini: {e}")
+    c.update({"model": model, "ts": time.time(), "key": key})
+    return model
+
+
+def _pcm_rate(mime: str) -> int:
+    m = re.search(r"rate=(\d+)", mime or "")
+    return int(m.group(1)) if m else 24000
+
+
+async def _gemini_pcm(client: httpx.AsyncClient, key: str, model: str, text: str, speech_config: dict) -> Tuple[bytes, int]:
+    """Una petición de voz a Gemini. Devuelve (audio PCM 16 bits mono, frecuencia)."""
+    body = {
+        "contents": [{"parts": [{"text": text}]}],
+        "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": speech_config},
+    }
+    last = ""
+    for intento in range(3):
+        r = await client.post(f"{GEMINI_BASE}/models/{model}:generateContent", json=body,
+                              headers={"x-goog-api-key": key, "Content-Type": "application/json"})
+        if r.status_code == 429 or (r.status_code in (500, 503) and intento < 2):
+            last = r.text[:300]
+            if r.status_code == 429 and ("per day" in last.lower() or "daily" in last.lower() or "quota" in last.lower() and intento >= 1):
+                raise TTSQuotaError("Se ha agotado la cuota gratuita de voz de Gemini. Vuelve a intentarlo más tarde o elige una voz de OpenAI.")
+            await asyncio.sleep(8 * (intento + 1))
+            continue
+        if r.status_code != 200:
+            raise RuntimeError(f"Gemini TTS HTTP {r.status_code}: {r.text[:300]}")
+        data = r.json()
+        for part in (data.get("candidates") or [{}])[0].get("content", {}).get("parts", []):
+            inline = part.get("inlineData") or part.get("inline_data")
+            if inline and inline.get("data"):
+                return base64.b64decode(inline["data"]), _pcm_rate(inline.get("mimeType") or inline.get("mime_type"))
+        raise RuntimeError("Gemini TTS no devolvió audio (respuesta sin datos).")
+    raise TTSQuotaError("Gemini TTS está saturado o sin cuota ahora mismo. " + last[:120])
+
+
+def pcm_to_mp3(pcm: bytes, rate: int = 24000) -> bytes:
+    """PCM 16 bits mono -> MP3 (con `lameenc`; si no está, con `ffmpeg`)."""
+    try:
+        import lameenc
+        enc = lameenc.Encoder()
+        enc.set_bit_rate(64)
+        enc.set_in_sample_rate(rate)
+        enc.set_channels(1)
+        enc.set_quality(2)
+        return bytes(enc.encode(pcm) + enc.flush())
+    except ImportError:
+        pass
+    ff = shutil.which("ffmpeg")
+    if not ff:
+        raise RuntimeError("Falta `lameenc` (o `ffmpeg`) para convertir la voz de Gemini a MP3.")
+    r = subprocess.run([ff, "-loglevel", "error", "-f", "s16le", "-ar", str(rate), "-ac", "1", "-i", "-", "-b:a", "64k", "-f", "mp3", "-"],
+                       input=pcm, capture_output=True, timeout=300)
+    if r.returncode != 0:
+        raise RuntimeError(f"ffmpeg falló: {r.stderr.decode(errors='ignore')[:200]}")
+    return r.stdout
+
+
+async def synthesize_gemini_text(text: str, output_path: str, api_key: str, voice: str = DEFAULT_GEMINI_VOICE):
+    """Lee un texto con una voz de Gemini y lo guarda como MP3 (por trozos si es largo)."""
+    key = _clean_key(api_key)
+    if not key:
+        raise ValueError("Se requiere una API Key de Gemini para generar el audio con voces de Gemini.")
+    speech = {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}
+    pcm_total, rate = b"", 24000
+    async with httpx.AsyncClient(timeout=180) as client:
+        model = await _gemini_tts_model(client, key)
+        for chunk in split_text_to_chunks(text, 3500):
+            pcm, rate = await _gemini_pcm(client, key, model, chunk, speech)
+            pcm_total += pcm
+    if len(pcm_total) < 2000:
+        raise RuntimeError("Audio de Gemini inválido o vacío.")
+    mp3 = pcm_to_mp3(pcm_total, rate)
+    with open(output_path, "wb") as f:
+        f.write(mp3)
+
+
+def podcast_voices(user_voice: Optional[str]) -> Tuple[str, str]:
+    """Voces de ANA (femenina) y CARLOS (masculina): las del usuario si encajan, y si no las de por defecto."""
+    ana, carlos = "Kore", "Puck"
+    if user_voice in GEMINI_VOICES:
+        if GEMINI_VOICES[user_voice][0] == "f":
+            ana = user_voice
+        else:
+            carlos = user_voice
+    return ana, carlos
+
+
+async def synthesize_podcast_gemini(lines: List[Tuple[str, str]], output_path: str, api_key: str, user_voice: Optional[str] = None):
+    """Podcast con dos voces a la vez (multi-hablante de Gemini), por bloques de ~2800 caracteres."""
+    key = _clean_key(api_key)
+    ana, carlos = podcast_voices(user_voice)
+    speech = {"multiSpeakerVoiceConfig": {"speakerVoiceConfigs": [
+        {"speaker": "ANA", "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": ana}}},
+        {"speaker": "CARLOS", "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": carlos}}},
+    ]}}
+    canon = {"ANA": "ANA", "HOST1": "ANA", "SPEAKER1": "ANA"}
+    blocks, cur = [], ""
+    for speaker, text in lines:
+        linea = f"{canon.get(speaker, 'CARLOS')}: {text}\n"
+        if cur and len(cur) + len(linea) > 2800:
+            blocks.append(cur)
+            cur = ""
+        cur += linea
+    if cur:
+        blocks.append(cur)
+    pcm_total, rate = b"", 24000
+    async with httpx.AsyncClient(timeout=240) as client:
+        model = await _gemini_tts_model(client, key)
+        for b in blocks:
+            pcm, rate = await _gemini_pcm(client, key, model, b, speech)
+            pcm_total += pcm
+    if len(pcm_total) < 2000:
+        raise RuntimeError("Audio del podcast de Gemini inválido o vacío.")
+    with open(output_path, "wb") as f:
+        f.write(pcm_to_mp3(pcm_total, rate))
 
 
 async def synthesize_podcast(script: str, output_path: str, api_keys: dict = None):
@@ -17,12 +203,14 @@ async def synthesize_podcast(script: str, output_path: str, api_keys: dict = Non
     if not lines:
         raise ValueError("Empty or unparseable podcast script")
 
-    # Obtener llave de OpenAI para TTS
-    openai_key = api_keys.get("openai") if api_keys else None
+    keys = api_keys or {}
+    openai_key, gemini_key = _clean_key(keys.get("openai")), _clean_key(keys.get("gemini"))
+    voice = resolve_voice(keys.get("tts_voice"), bool(gemini_key), bool(openai_key))
+    if engine_for(voice) == "gemini":
+        await synthesize_podcast_gemini(lines, output_path, gemini_key, voice)
+        return
     if not openai_key:
-        raise ValueError("Se requiere una API Key de OpenAI para generar el audio del podcast.")
-
-    # Por ahora usamos siempre OpenAI como proveedor por defecto (más económico)
+        raise ValueError("Se requiere una clave de Gemini o de OpenAI para generar el audio del podcast.")
     await synthesize_openai(lines, output_path, openai_key)
 
 
@@ -112,12 +300,12 @@ async def synthesize_elevenlabs(lines: List[Tuple[str, str]], output_path: str):
             f.write(chunk)
 
 
-def split_text_to_chunks(text: str) -> List[str]:
-    """Split text into chunks under 4000 characters by sentence."""
+def split_text_to_chunks(text: str, limit: int = 4000) -> List[str]:
+    """Split text into chunks under `limit` characters by sentence."""
     chunks = []
     current_chunk = ""
     for sentence in re.split(r"([.!?]+\s*)", text):
-        if len(current_chunk) + len(sentence) < 4000:
+        if len(current_chunk) + len(sentence) < limit:
             current_chunk += sentence
         else:
             if current_chunk.strip():
@@ -132,7 +320,9 @@ def split_text_to_chunks(text: str) -> List[str]:
 
 
 async def synthesize_text(text: str, output_path: str, api_keys: dict = None, voice: str = "alloy"):
-    """Synthesize a single block of text using OpenAI TTS, chunking if necessary."""
+    """Lee un texto y lo guarda como MP3 con el motor de la voz (Gemini u OpenAI)."""
+    if engine_for(voice) == "gemini":
+        return await synthesize_gemini_text(text, output_path, (api_keys or {}).get("gemini"), voice)
     openai_key = api_keys.get("openai") if api_keys else None
     if not openai_key:
         raise ValueError("Se requiere una API Key de OpenAI para generar el audio.")

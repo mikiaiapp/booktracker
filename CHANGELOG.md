@@ -2,6 +2,11 @@
 
 > Historial a partir de la v2.0.2 reconstruido desde el repositorio el 1/1/2027. El detalle de cómo funciona cada cosa está en [`docs/FUNCIONAMIENTO.md`](docs/FUNCIONAMIENTO.md).
 
+## [2.12.0] - 2027-01-01
+
+### 🔊 Voz
+- **Voces de Gemini** (16, gratis con tu clave dentro de los límites de Google) además de las de OpenAI; selector de voz y velocidad en Ajustes; muestras bajo demanda; podcast multi-voz; aviso claro si se agota la cuota. Dependencia nueva: `lameenc`.
+
 ## [2.11.0] - 2027-01-01
 
 ### ⚙️ Análisis

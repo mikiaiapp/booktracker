@@ -10,8 +10,9 @@
 ## 2. Comprobaciones antes de subir un cambio
 1. **Sintaxis del backend:** `python -m compileall backend/app`.
 2. **Frontend:** compilar (`npm run build`) o, sin Node completo, `esbuild <fichero.jsx> --loader:.jsx=jsx` y un empaquetado de prueba (`esbuild src/main.jsx --bundle --packages=external --loader:.css=empty`). Un `eslint` con solo `no-undef` detecta identificadores que faltan.
-3. **Simulación del análisis** (sin red, sin Redis real, sin claves): `cd backend/tests/simulacion && python ejecutar.py`. Recorre diez casos: análisis completo, capítulo imposible, cuota agotada, reinicio del worker, progreso, autor (fase 7), libro sin descripción, tiendas online, sinopsis en la fase 3 y «no se pasa de fase». Los requisitos están en la cabecera de `ejecutar.py`.
-4. Si cambias una fase, su criterio de «completa» o la cola, **añade o ajusta una simulación**.
+3. **Voz (TTS)**: `cd backend && python -m unittest tests.test_tts` (motores, Gemini simulado, PCM→MP3; necesita `lameenc`).
+4. **Simulación del análisis** (sin red, sin Redis real, sin claves): `cd backend/tests/simulacion && python ejecutar.py`. Recorre diez casos: análisis completo, capítulo imposible, cuota agotada, reinicio del worker, progreso, autor (fase 7), libro sin descripción, tiendas online, sinopsis en la fase 3 y «no se pasa de fase». Los requisitos están en la cabecera de `ejecutar.py`.
+5. Si cambias una fase, su criterio de «completa» o la cola, **añade o ajusta una simulación**.
 
 ## 3. Reglas del código
 - **Las fases solo se dan por hechas con datos reales** (`_finalize_book_status` en `workers/tasks.py`). No se añaden banderas nuevas sin criterio; no se avanza de fase sin terminar la anterior.

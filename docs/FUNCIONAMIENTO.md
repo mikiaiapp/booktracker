@@ -29,7 +29,7 @@ Biblioteca personal de libros (PDF y EPUB) que se analizan con IA: ficha, capít
 
 - **Registro** con verificación del correo por enlace; **recuperación** de contraseña por enlace (1 h). Correo por SMTP o por un servicio central.
 - **2FA** solo con app autenticadora (TOTP). **Claves de acceso (Face ID / huella / PIN, WebAuthn)**: entrar sin contraseña ni código; se activan en *Ajustes → Cuenta y seguridad* o desde la pantalla del código.
-- **Claves de IA** (Gemini, Groq, OpenAI) por usuario, **cifradas** en la base; nunca se devuelven completas. Los audios usan la clave de OpenAI (`tts-1`); en un libro compartido, si quien escucha no tiene la suya, se usa la del propietario.
+- **Claves de IA** (Gemini, Groq, OpenAI) por usuario, **cifradas** en la base; nunca se devuelven completas. Los audios usan la clave de Gemini (voces gratuitas dentro de los límites de Google) o la de OpenAI (`tts-1`, de pago), según la voz elegida; en un libro compartido, si quien escucha no tiene la suya, se usa la del propietario.
 - **Atajo del iPhone**: clave personal (`shortcut-token`) para subir un PDF/EPUB compartiéndolo desde cualquier app; el servidor responde siempre con un `mensaje` que el atajo muestra.
 - Sesión: JWT de 24 h.
 
@@ -85,8 +85,8 @@ Cada libro pasa por las fases **en orden y no avanza sin terminar la anterior**.
 - **Cada apartado** tiene su botón de arranque (y pausa/parar mientras suena). Capítulos y personajes pasan solos al siguiente de su lista.
 - **Lectura continua** (casilla «Seguir», activada por defecto): al acabar un apartado sigue con el siguiente que tenga contenido: Sinopsis → Autor → Capítulos → Personajes → Resumen global → Mapa mental. El podcast va aparte.
 - **Posición**: se recuerda (navegador + base de datos) para reanudar donde lo dejaste, también en otro dispositivo. **Parar** la borra.
-- **Voz y velocidad** en Ajustes. El audio se genera con OpenAI `tts-1` la primera vez y se **guarda en caché** (`audio/<usuario>/tts_<libro>_<tipo>[_<id>]_<voz>.mp3`). En el móvil funciona con la pantalla bloqueada (Media Session).
-- Podcast: cada línea se sintetiza con una voz (ANA = shimmer, CARLOS = echo) y se concatenan en un MP3.
+- **Voz y velocidad** en Ajustes. Hay **16 voces de Gemini** (gratis con tu clave de Gemini, con los límites diarios de la capa gratuita de Google) y **6 de OpenAI** (de pago). La voz decide el motor; si no hay clave de ese motor se usa la voz equivalente del otro (Kore / nova). Gemini devuelve PCM que se convierte a MP3 con `lameenc` (no hay ffmpeg en la imagen). Las muestras de voz se generan al pulsarlas (no se precargan) y se guardan. El audio se genera la primera vez y se **guarda en caché** (`audio/<usuario>/tts_<libro>_<tipo>[_<id>]_<voz>.mp3`). En el móvil funciona con la pantalla bloqueada (Media Session).
+- Podcast: con OpenAI, cada línea con una voz (ANA = shimmer, CARLOS = echo) concatenadas en un MP3; con Gemini, una sola llamada multi-voz (ANA y CARLOS) por bloques. Cuota agotada → HTTP 429 con mensaje.
 
 ## 8. Diálogo con el libro
 
@@ -221,9 +221,9 @@ El agente de Miki **lee** la base de BookTracker en solo lectura (`libros_query.
 
 - El audio en caché **no se invalida** al rehacer el análisis (ensayo, mapa…): puede sonar la versión anterior hasta borrar el audio.
 - **Parar** la escucha pide confirmación y borra la posición guardada; no hay «pausa larga» ni temporizador de apagado.
-- No hay **pruebas automáticas** ni integración continua; los cambios se validan a mano.
+- Pruebas automáticas solo de la voz (`tests/test_tts.py`) y la simulación del análisis; sin integración continua.
 - El PDF del análisis carga `jsPDF` desde un CDN externo en el momento de generarlo.
-- La lectura en voz alta y el podcast **requieren clave de OpenAI**; sin ella no hay audio.
+- La lectura en voz alta y el podcast requieren clave de **Gemini o de OpenAI** (según la voz). La voz de Gemini se probó solo contra una API simulada (`tests/test_tts.py`); los límites de la capa gratuita son estrictos y pueden cambiar.
 - Las tiendas online limitan las consultas automáticas: pueden responder 403/503 y entonces la sinopsis se redacta con la IA.
 - Quedan ficheros sueltos en el repositorio (`backend/app/api/analysis.py.new`, `scratch/`, `temp_db/`) y documentos históricos en la raíz.
 
