@@ -1,6 +1,8 @@
 import React from 'react'
 import { motion } from 'framer-motion'
 import { Flag, ChevronDown, BookOpen } from 'lucide-react'
+import ReadText from './ReadText'
+import { chapterSpoken } from '../utils/readAlong'
 
 export default function InteractiveTimeline({ chapters }) {
   if (!chapters || chapters.length === 0) return (
@@ -17,7 +19,8 @@ export default function InteractiveTimeline({ chapters }) {
       title: c.title,
       events: c.key_events || [],
       index: i + 1,
-      summary: c.summary
+      summary: c.summary,
+      sp: chapterSpoken(c)
     }))
 
   return (
@@ -42,8 +45,9 @@ export default function InteractiveTimeline({ chapters }) {
                 <div className="card-accent-bar" />
                 <h4 className="item-title">{item.title}</h4>
                 
-                {item.summary && (
-                  <p className="item-summary-snippet">{item.summary}</p>
+                {/* Vista breve: solo los hechos clave. Si el capítulo no los tiene, las dos primeras frases del resumen */}
+                {item.events.length === 0 && item.summary && (
+                  <p className="item-summary-snippet">{(item.summary.match(/[^.!?…]+[.!?…]+/g) || [item.summary]).slice(0, 2).join(' ').trim()}</p>
                 )}
 
                 {item.events.length > 0 && (
@@ -52,7 +56,7 @@ export default function InteractiveTimeline({ chapters }) {
                     {item.events.map((event, ei) => (
                       <div key={ei} className="event-pill">
                         <Flag size={10} className="event-icon" />
-                        <span>{event}</span>
+                        <span><ReadText text={String(event)} type="chapter" itemId={item.id} before={item.sp.evStart[ei] ?? item.sp.total} total={item.sp.total} /></span>
                       </div>
                     ))}
                   </div>

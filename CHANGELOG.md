@@ -4,6 +4,11 @@
 
 ## [2.12.0] - 2027-01-01
 
+### 🔊 Escucha
+- **El audio ya no se para al cambiar de menú dentro de la app** (Biblioteca, Autores, Amigos…): los elementos de audio viven fuera de la pantalla del libro; al volver al libro se recupera el estado de los botones. Si el apartado que suena termina mientras estás en otra pantalla, la lectura continua sigue con el siguiente. Al abrir otro libro, el audio del anterior sigue hasta que inicies otro.
+- **Punto de lectura**: mientras suena la sinopsis, el autor, el resumen global o un capítulo, la frase que se lee se marca con fondo amarillo y la pantalla la sigue (posición aproximada, repartida por caracteres según el avance del audio).
+- **Capítulos: «Breve» y «Detallado» ahora se distinguen**: Breve = solo los hechos clave de cada capítulo (o dos frases del resumen si no los tiene); Detallado = resumen completo + hechos clave.
+
 ### 📅 Fechas de publicación
 - **La biblioteca se ordena por fecha de publicación, el más moderno primero** (sin fecha, al final); igual que las listas de cada autor.
 - **Búsqueda del año de publicación** de todos los libros (y obras de las bibliografías) que no lo tienen: Open Library (primera publicación) y, si no, Google Books (fecha más antigua de las ediciones que coinciden en título y autor). Se lanza sola como mucho una vez al día al abrir la app (`POST /api/analysis/fill-years`).

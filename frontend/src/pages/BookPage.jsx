@@ -7,6 +7,8 @@ import {
   Play, Pause, Square, ChevronDown, ChevronUp, Loader, CheckCircle,
   ArrowLeft, Edit3, Trash2, AlertCircle, Volume2, VolumeX, PlayCircle, FileText, RefreshCw, X, MessageSquare, Download, Share2, GitBranch, Layout
 } from 'lucide-react'
+import ReadText from '../components/ReadText'
+import { setReadProgress, clearReadProgress, chapterSpoken } from '../utils/readAlong'
 import { booksAPI, analysisAPI, chapterAPI, characterAPI, uploadToShell, reanalyzeCharacters, queueAPI, socialAPI } from '../utils/api'
 import { useAuthStore } from '../store/authStore'
 import MindMap from '../components/MindMap'
@@ -22,6 +24,19 @@ import './BookPage.css'
 const SILENCE_URL = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA'
 
 // Lecturas que comparten el estado «info» (un solo audio a la vez)
+// Elementos <audio> únicos y persistentes (uno para las lecturas y otro para el podcast)
+const _hostAudio = {}
+function hostAudio(kind) {
+  if (!_hostAudio[kind]) {
+    const a = document.createElement('audio')
+    a.preload = 'metadata'
+    a.style.display = 'none'
+    document.body.appendChild(a)
+    _hostAudio[kind] = a
+  }
+  return _hostAudio[kind]
+}
+
 const INFO_TYPES = ['synopsis', 'author', 'global_summary', 'mindmap']
 // Orden de lectura continua entre apartados
 const READ_SEQUENCE = ['synopsis', 'author', 'chapter', 'character', 'global_summary', 'mindmap']
@@ -139,8 +154,13 @@ export default function BookPage() {
   const lastSourceRef = React.useRef(null)   // 'tts' | 'podcast': qué fue lo último que sonó
   const infoStorageKey = `tts_info_pos_${id}`
   const podcastStorageKey = `podcast_pos_${id}`
+  // Los <audio> viven fuera de la página (en el documento): así el audio NO se corta al cambiar de menú dentro de la app
   const audioRef = React.useRef(null)
   const ttsAudioRef = React.useRef(null)
+  if (!audioRef.current) audioRef.current = hostAudio('podcast')
+  if (!ttsAudioRef.current) ttsAudioRef.current = hostAudio('tts')
+  const instId = React.useRef(Math.random().toString(36).slice(2))
+  const unmountingRef = React.useRef(false)
 
   const chaptersRef = React.useRef(chapters)
   chaptersRef.current = chapters
@@ -149,71 +169,17 @@ export default function BookPage() {
   const bookRef = React.useRef(book)
   bookRef.current = book
 
-  const initTtsAudio = (type, chapterId = null, characterId = null, seekTime = null) => {
-    const el = ttsAudioRef.current
-    if (!el) return null
-    lastSourceRef.current = 'tts'
+  // Listeners del elemento de audio (único y persistente): se adjuntan por instancia de la página; los de una instancia
+  // anterior se retiran para no duplicar. El elemento sigue sonando aunque se cambie de pantalla.
+  const attachTtsListeners = (el) => {
+    el._detach?.()
+    const _l = []
+    const on = (t, f) => { el.addEventListener(t, f); _l.push([t, f]) }
+    el._detach = () => _l.forEach(([t, f]) => el.removeEventListener(t, f))
+    el._ownerId = instId.current
 
-    // Detener podcast si está sonando
-    if (audioRef.current && !audioRef.current.paused) {
-      audioRef.current.pause()
-      setAudioPlaying(false)
-      setAudioPaused(true)
-    }
-
-    const token = localStorage.getItem('bt_token')
-    let url = `${analysisAPI.ttsAudioUrl(id)}?type=${type}&token=${encodeURIComponent(token)}`
-    if (chapterId) url += `&chapter_id=${encodeURIComponent(chapterId)}`
-    if (characterId) url += `&character_id=${encodeURIComponent(characterId)}`
-
-    const absUrl = new URL(url, window.location.origin).href
-
-    // Determinar punto de lectura objetivo si no se especificó directamente
-    let targetTime = seekTime
-    if (targetTime === null || targetTime === undefined) {
-      if (type === 'chapter') {
-        const saved = localStorage.getItem(storageKey)
-        if (saved) {
-          try {
-            const p = JSON.parse(saved)
-            if (String(p.chapterId) === String(chapterId)) targetTime = p.currentTime || 0
-          } catch {}
-        }
-      } else if (type === 'character') {
-        const saved = localStorage.getItem(charStorageKey)
-        if (saved) {
-          try {
-            const p = JSON.parse(saved)
-            if (String(p.characterId) === String(characterId)) targetTime = p.currentTime || 0
-          } catch {}
-        }
-      } else if (INFO_TYPES.includes(type)) {
-        const saved = localStorage.getItem(infoStorageKey)
-        if (saved) {
-          try {
-            const p = JSON.parse(saved)
-            if (p.type === type) targetTime = p.currentTime || 0
-          } catch {}
-        }
-      }
-    }
-
-    if (el.src !== absUrl) {
-      el.pause()
-      el._pendingSeekTime = targetTime || 0
-      el._isRestoring = Boolean(targetTime && targetTime > 0)
-      el.src = absUrl
-      el.load()
-    } else {
-      if (targetTime !== null && targetTime !== undefined && Math.abs(el.currentTime - targetTime) > 0.5) {
-        el.currentTime = targetTime
-      }
-    }
-
-    if (!el._hasListeners) {
-      el._hasListeners = true
       
-      el.addEventListener('play', () => {
+      on('play', () => {
         toast.dismiss('tts-load')
         el.playbackRate = ttsSpeed
         const params = new URLSearchParams(el.src.split('?')[1] || '')
@@ -245,7 +211,7 @@ export default function BookPage() {
         }
       })
 
-      el.addEventListener('pause', () => {
+      on('pause', () => {
         const params = new URLSearchParams(el.src.split('?')[1] || '')
         const t = params.get('type')
 
@@ -266,7 +232,9 @@ export default function BookPage() {
         syncPlaybackToDB(true)
       })
 
-      el.addEventListener('ended', () => {
+      on('emptied', () => clearReadProgress())
+      on('ended', () => {
+        clearReadProgress()
         const params = new URLSearchParams(el.src.split('?')[1] || '')
         const t = params.get('type')
         const chId = params.get('chapter_id')
@@ -333,7 +301,7 @@ export default function BookPage() {
         syncPlaybackToDB(true)
       })
 
-      el.addEventListener('timeupdate', () => {
+      on('timeupdate', () => {
         if (el._isRestoring) return
         if (el.currentTime <= 0.1 && el._pendingSeekTime > 0) return
 
@@ -341,6 +309,10 @@ export default function BookPage() {
         const t = params.get('type')
         const chId = params.get('chapter_id')
         const charId = params.get('character_id')
+        // Punto de lectura: marca en el texto la frase que suena (posición aproximada)
+        if (isFinite(el.duration) && el.duration > 0) {
+          setReadProgress({ type: t, chapterId: chId, characterId: charId, fraction: el.currentTime / el.duration })
+        }
 
         if (t === 'chapter') {
           const progress = { chapterId: chId, currentTime: el.currentTime }
@@ -355,7 +327,7 @@ export default function BookPage() {
         syncPlaybackToDB(false)
       })
 
-      el.addEventListener('loadedmetadata', () => {
+      on('loadedmetadata', () => {
         el.playbackRate = ttsSpeed
         const params = new URLSearchParams(el.src.split('?')[1] || '')
         const t = params.get('type')
@@ -399,7 +371,7 @@ export default function BookPage() {
         updateTtsMediaSession(t, chId, charId)
       })
 
-      el.addEventListener('error', () => {
+      on('error', () => {
         toast.dismiss('tts-load')
         if (!el.src || el.src === '' || el.src === window.location.href) return
         console.warn("TTS audio element error:", el.error)
@@ -430,7 +402,70 @@ export default function BookPage() {
           setTtsInfoPaused(false)
         }
       })
+  }
+
+  const initTtsAudio = (type, chapterId = null, characterId = null, seekTime = null) => {
+    const el = ttsAudioRef.current
+    if (!el) return null
+    lastSourceRef.current = 'tts'
+
+    // Detener podcast si está sonando
+    if (audioRef.current && !audioRef.current.paused) {
+      audioRef.current.pause()
+      setAudioPlaying(false)
+      setAudioPaused(true)
     }
+
+    const token = localStorage.getItem('bt_token')
+    let url = `${analysisAPI.ttsAudioUrl(id)}?type=${type}&token=${encodeURIComponent(token)}`
+    if (chapterId) url += `&chapter_id=${encodeURIComponent(chapterId)}`
+    if (characterId) url += `&character_id=${encodeURIComponent(characterId)}`
+
+    const absUrl = new URL(url, window.location.origin).href
+
+    // Determinar punto de lectura objetivo si no se especificó directamente
+    let targetTime = seekTime
+    if (targetTime === null || targetTime === undefined) {
+      if (type === 'chapter') {
+        const saved = localStorage.getItem(storageKey)
+        if (saved) {
+          try {
+            const p = JSON.parse(saved)
+            if (String(p.chapterId) === String(chapterId)) targetTime = p.currentTime || 0
+          } catch {}
+        }
+      } else if (type === 'character') {
+        const saved = localStorage.getItem(charStorageKey)
+        if (saved) {
+          try {
+            const p = JSON.parse(saved)
+            if (String(p.characterId) === String(characterId)) targetTime = p.currentTime || 0
+          } catch {}
+        }
+      } else if (INFO_TYPES.includes(type)) {
+        const saved = localStorage.getItem(infoStorageKey)
+        if (saved) {
+          try {
+            const p = JSON.parse(saved)
+            if (p.type === type) targetTime = p.currentTime || 0
+          } catch {}
+        }
+      }
+    }
+
+    if (el.src !== absUrl) {
+      el.pause()
+      el._pendingSeekTime = targetTime || 0
+      el._isRestoring = Boolean(targetTime && targetTime > 0)
+      el.src = absUrl
+      el.load()
+    } else {
+      if (targetTime !== null && targetTime !== undefined && Math.abs(el.currentTime - targetTime) > 0.5) {
+        el.currentTime = targetTime
+      }
+    }
+
+    if (el._ownerId !== instId.current) attachTtsListeners(el)
 
     return el
   }
@@ -1166,8 +1201,42 @@ export default function BookPage() {
 
   useEffect(() => { load(true) }, [id])
 
+  // Al volver a la pantalla de un libro cuyo audio sigue sonando, se recupera el control y el estado de los botones
+  useEffect(() => {
+    const el = ttsAudioRef.current
+    const src = el?.src || ''
+    if (src.includes(`/analysis/${id}/tts/audio`) && !el.ended) {
+      const params = new URLSearchParams(src.split('?')[1] || '')
+      const t = params.get('type')
+      const chId = params.get('chapter_id')
+      const charId = params.get('character_id')
+      const playing = !el.paused
+      attachTtsListeners(el)
+      lastSourceRef.current = 'tts'
+      if (t === 'chapter') { setTtsChapter(chId); setTtsPlaying(playing); setTtsChapterPaused(!playing) }
+      else if (t === 'character') { setTtsCharacter(charId); setTtsCharPlaying(playing); setTtsCharPaused(!playing) }
+      else if (INFO_TYPES.includes(t)) { setTtsInfoType(t); setTtsInfoPlaying(playing); setTtsInfoPaused(!playing) }
+      updateTtsMediaSession(t, chId, charId)
+    }
+    const pel = audioRef.current
+    if ((pel?.src || '').includes(`/analysis/${id}/podcast/audio`) && !pel.ended) {
+      initAudio()
+      lastSourceRef.current = 'podcast'
+      setAudioPlaying(!pel.paused)
+      setAudioPaused(pel.paused)
+    }
+  }, [id])
+
+  // Se declara ANTES del efecto de abajo: al salir de la pantalla su limpieza corre primero y marca que es un desmontaje
+  // (el audio sigue sonando); si solo cambia el libro (`id`), sí se para lo del libro anterior.
+  useEffect(() => {
+    unmountingRef.current = false
+    return () => { unmountingRef.current = true }
+  }, [])
+
   useEffect(() => {
     return () => {
+      if (unmountingRef.current) return
       if (audioRef.current) {
         audioRef.current.pause()
         audioRef.current.src = ''
@@ -1307,10 +1376,10 @@ export default function BookPage() {
     const el = audioRef.current
     if (!el) return null
 
-    if (el._hasListeners) {
+    if (el._ownerId === instId.current) {
       const token = localStorage.getItem('bt_token')
       const url = `${analysisAPI.podcastAudioUrl(id)}?token=${encodeURIComponent(token)}`
-      if (el.src !== url) {
+      if (el.src !== new URL(url, window.location.origin).href) {
         el.src = url
         el.load()
         updateMediaSession(el)
@@ -1318,17 +1387,23 @@ export default function BookPage() {
       return el
     }
 
-    el._hasListeners = true
+    el._detach?.()
+    const _pl = []
+    const on = (t, f) => { on(t, f); _pl.push([t, f]) }
+    el._detach = () => _pl.forEach(([t, f]) => el.removeEventListener(t, f))
+    el._ownerId = instId.current
     const token = localStorage.getItem('bt_token')
     const url = `${analysisAPI.podcastAudioUrl(id)}?token=${encodeURIComponent(token)}`
-    el.src = url
-    el.load()
+    if (el.src !== new URL(url, window.location.origin).href) {
+      el.src = url
+      el.load()
+    }
     setAudioEl(el)
 
     // Registrar inmediatamente los metadatos de reproducción antes de iniciar
     updateMediaSession(el)
 
-    el.addEventListener('play', () => {
+    on('play', () => {
       if (el.src === SILENCE_URL || el.src.startsWith('data:')) return
       el.playbackRate = ttsSpeed
       lastSourceRef.current = 'podcast'
@@ -1341,7 +1416,7 @@ export default function BookPage() {
       stopAnyTTSWithoutConfirm()
     })
 
-    el.addEventListener('pause', () => {
+    on('pause', () => {
       if (el.src === SILENCE_URL || el.src.startsWith('data:')) return
       setAudioPlaying(false)
       setAudioPaused(true)
@@ -1350,7 +1425,7 @@ export default function BookPage() {
       }
     })
 
-    el.addEventListener('ended', () => {
+    on('ended', () => {
       if (el.src === SILENCE_URL || el.src.startsWith('data:')) return
       setAudioPlaying(false)
       setAudioPaused(false)
@@ -1361,7 +1436,7 @@ export default function BookPage() {
       syncPlaybackToDB()
     })
 
-    el.addEventListener('timeupdate', () => {
+    on('timeupdate', () => {
       if (el.src === SILENCE_URL || el.src.startsWith('data:')) return
       setAudioCurrentTime(el.currentTime)
       const progress = {
@@ -1373,14 +1448,14 @@ export default function BookPage() {
       updateMediaSessionPosition(el)
     })
 
-    el.addEventListener('durationchange', () => {
+    on('durationchange', () => {
       if (el.src === SILENCE_URL || el.src.startsWith('data:')) return
       if (el.duration && isFinite(el.duration)) {
         setAudioDuration(el.duration)
       }
     })
 
-    el.addEventListener('loadedmetadata', () => {
+    on('loadedmetadata', () => {
       if (el.src === SILENCE_URL || el.src.startsWith('data:')) return
       el.playbackRate = ttsSpeed
       if (el.duration && isFinite(el.duration)) {
@@ -1883,8 +1958,6 @@ export default function BookPage() {
       {coverPickerOpen && <CoverPicker book={book} onClose={() => setCoverPickerOpen(false)} onSelect={async (url) => { await booksAPI.update(id, { cover_url: url }); setCoverKey(k => k+1); setCoverPickerOpen(false); load() }} />}
       
       {/* Elemento audio oculto en el DOM para reproducir en segundo plano en móviles */}
-      <audio ref={audioRef} style={{ display: 'none' }} preload="metadata" />
-      <audio ref={ttsAudioRef} style={{ display: 'none' }} preload="metadata" />
     </div>
   )
 }
@@ -2236,7 +2309,7 @@ const InfoTab = React.memo(({ book, status, isProcessing, onTrigger, onPlay, onS
           ) : null}
         </div>
       </div>
-      <p>{book.synopsis || 'Analizando...'}</p>
+      <p>{book.synopsis ? <ReadText text={book.synopsis} type="synopsis" total={book.synopsis.length} /> : 'Analizando...'}</p>
       {book.author_bio && (
         <>
           <div className="tab-section-header" style={{ marginTop: '1.5rem' }}>
@@ -2246,7 +2319,7 @@ const InfoTab = React.memo(({ book, status, isProcessing, onTrigger, onPlay, onS
                              onPlay={onPlayAuthor} onResume={onResume} onPause={onPause} onStop={onStop} />
             </div>
           </div>
-          <p>{book.author_bio}</p>
+          <p><ReadText text={book.author_bio} type="author" total={book.author_bio.length} /></p>
         </>
       )}
     </div>
@@ -2279,7 +2352,7 @@ const SummaryTab = React.memo(({ book, status, isProcessing, onTrigger, onPlay, 
           ) : null}
         </div>
       </div>
-      <p>{book.global_summary || 'No disponible'}</p>
+      <p>{book.global_summary ? <ReadText text={book.global_summary} type="global_summary" total={book.global_summary.length} /> : 'No disponible'}</p>
     </div>
   )
 })
@@ -2389,13 +2462,22 @@ const ChaptersTab = React.memo(({ chapters = [], expanded, setExpanded, bookId, 
                       className="chapter-body"
                     >
                       <div className="chapter-body-inner">
-                        {ch.summary || 'Sin resumen disponible.'}
-                        {ch.key_events?.length > 0 && (
-                          <div className="key-events">
-                            <strong>Eventos Clave</strong>
-                            <ul>{ch.key_events.map((e, ei) => <li key={ei}>{e}</li>)}</ul>
-                          </div>
-                        )}
+                        {(() => {
+                          const sp = chapterSpoken(ch)
+                          return (<>
+                            {ch.summary
+                              ? <ReadText text={ch.summary} type="chapter" itemId={ch.id} before={sp.summaryStart} total={sp.total} />
+                              : 'Sin resumen disponible.'}
+                            {ch.key_events?.length > 0 && (
+                              <div className="key-events">
+                                <strong>Eventos Clave</strong>
+                                <ul>{ch.key_events.map((e, ei) => (
+                                  <li key={ei}><ReadText text={String(e)} type="chapter" itemId={ch.id} before={sp.evStart[ei] ?? sp.total} total={sp.total} /></li>
+                                ))}</ul>
+                              </div>
+                            )}
+                          </>)
+                        })()}
                         {!hasSummary && !isShared && (
                            <button className="summarize-now-btn" onClick={() => chapterAPI.summarize(bookId, ch.id).then(() => onChapterSummarized())}>
                              Generar resumen ahora
