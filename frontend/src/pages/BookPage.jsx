@@ -2277,24 +2277,7 @@ const ChaptersTab = React.memo(({ chapters = [], expanded, setExpanded, bookId, 
         </div>
 
         <div className="tab-header-actions">
-          {safeChapters.length > 0 && (isPlaying || isPaused) ? (
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <button className={`tts-btn ${isPlaying ? 'active' : 'paused'}`} onClick={isPaused ? onResume : onPause} title={isPaused ? "Reanudar lectura" : "Pausar lectura"}>
-                {isPaused ? <Play size={14} /> : <Pause size={14} />}
-                <span>{isPaused ? 'Reanudar' : 'Pausar'}</span>
-              </button>
-              <button className="tts-btn stop" onClick={() => onStop()} title="Detener lectura">
-                <Square size={14} />
-                <span>Parar</span>
-              </button>
-            </div>
-          ) : safeChapters.length > 0 ? (
-            <button className="tts-btn" onClick={() => onPlay(null, safeChapters)} title="Escuchar capítulos con voz natural">
-              <Volume2 size={14} />
-              <span>{hasSavedChapter ? 'Continuar Capítulos' : 'Escuchar Capítulos'}</span>
-            </button>
-          ) : null}
-          {!isShared && !isProcessing && safeChapters.length > 0 && !(isPlaying || isPaused) && (
+          {!isShared && !isProcessing && safeChapters.length > 0 && (
             <button className="tts-btn" title="Rehace los resúmenes de todos los capítulos con el estilo narrativo"
               onClick={async () => {
                 if (!window.confirm('Se rehacerán los resúmenes de todos los capítulos de este libro (sustituyen a los actuales y consumen tu cuota de IA). ¿Continuar?')) return
