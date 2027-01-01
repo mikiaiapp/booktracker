@@ -598,6 +598,18 @@ Responde ESTRICTAMENTE en español con este esquema JSON:
     return detail, m
 
 
+async def generate_synopsis(title, author, summaries, api_keys=None, user_id=None, book_id=None):
+    """Sinopsis de contracubierta a partir de los resúmenes de los primeros capítulos (sin destripar el final)."""
+    system = "Eres un experto literario. Escribes sinopsis de contracubierta en español, sin spoilers del final."
+    budget = await _budget(api_keys)
+    ctx = _compress_text(summaries, int(min(budget * 0.5, 30000)))
+    user = (f"Escribe la sinopsis (250 a 350 palabras) del libro «{title}» de {author} usando SOLO estos resúmenes "
+            f"de sus primeros capítulos. Tercera persona, presenta el planteamiento, los personajes y el tono; "
+            f"no reveles el desenlace ni empieces con «Este libro». Responde solo con la sinopsis.\n\n{ctx}")
+    text, m = await _call_ai_with_retry(system, user, 900, api_keys=api_keys, user_id=user_id, book_id=book_id)
+    return text.strip(), m
+
+
 async def generate_global_summary(summaries, book, author, api_keys=None, user_id=None, book_id=None):
     system = "Académico literario y ensayista. Escribe un ensayo magistral, profundo y estructurado en español sobre la obra completa."
     budget = await _budget(api_keys)

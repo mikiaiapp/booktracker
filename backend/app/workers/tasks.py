@@ -7,7 +7,7 @@ from app.models.book import Book, Chapter, Character, AnalysisJob
 from app.services.ai_analyzer import (
     AIError, AIQuotaError,
     summarize_chapter, summarize_chapters_batch, batch_limits, get_character_list,
-    analyze_single_character, generate_global_summary, generate_mindmap,
+    analyze_single_character, generate_global_summary, generate_mindmap, generate_synopsis,
     generate_podcast_script, talk_to_book
 )
 from app.services.tts_service import synthesize_podcast
@@ -187,6 +187,27 @@ async def _get_summaries_text(db, book_id):
     return "\n\n".join([f"[{c.title}]\n{c.summary}" for c in res.scalars().all() if c.summary])
 
 
+async def _ensure_synopsis(db, book, keys, user_id, book_id):
+    """Si la ficha sigue sin sinopsis (libro que la IA no conoce), se redacta con el texto del propio libro."""
+    if book.synopsis and len(book.synopsis) >= 200:
+        return
+    try:
+        chaps = (await db.execute(select(Chapter).where(Chapter.book_id == book_id, Chapter.summary_status == "done")
+                                  .order_by(Chapter.order).limit(12))).scalars().all()
+        text = "\n\n".join(f"[{c.title}]\n{c.summary}" for c in chaps if c.summary)
+        if not text:
+            return
+        from app.workers.queue_manager import update_progress
+        update_progress(user_id, book_id, None, None, "", detail="Redactando la sinopsis con los primeros capítulos…")
+        syn, _m = await generate_synopsis(book.title, book.author or "autor desconocido", text,
+                                          api_keys=keys, user_id=user_id, book_id=book_id)
+        if syn and len(syn) > 150:
+            book.synopsis = syn
+            await db.commit()
+    except Exception as e:  # opcional: nunca debe parar el análisis
+        print(f"[WORKER] Sinopsis a partir del texto: {e}")
+
+
 def _apply_meta(book, meta: dict):
     for k, v in (meta or {}).items():
         if hasattr(book, k) and v:
@@ -352,6 +373,7 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                     await db.commit()
                     print(f"[WORKER] F3 «{ch.title}» descartado: {last}")
 
+                syn_tried = False
                 i = 0
                 while i < len(pending):
                     if _check_revocation(user_id, book_id):
@@ -396,8 +418,13 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                     for c in leftovers:
                         await summarize_single(c, chaps.index(c) + 1)
                     i += len(group)
+                    # Con unos cuantos capítulos resumidos ya se puede redactar la sinopsis: no esperar al final
+                    if not syn_tried and sum(1 for c in chaps if c.summary_status == "done") >= min(8, total):
+                        syn_tried = True
+                        await _ensure_synopsis(db, book, keys, user_id, book_id)
                     await asyncio.sleep(0.5)
 
+                await _ensure_synopsis(db, book, keys, user_id, book_id)
                 await _finalize_book_status(db, book)
                 if chain:
                     await _dispatch_next(db, user_id, book_id)
@@ -512,6 +539,7 @@ def process_book_phase5(self, user_id: str, book_id: str, chain: bool = True, fo
                 all_summaries = await _get_summaries_text(db, book_id)
                 if not all_summaries:
                     raise AIError("No hay resúmenes de capítulos para el ensayo")
+                await _ensure_synopsis(db, book, keys, user_id, book_id)
 
                 if force or not (book.global_summary and len(book.global_summary) > 100):
                     if _check_revocation(user_id, book_id):
