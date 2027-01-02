@@ -34,7 +34,7 @@ BookTracker no es solo un organizador, es una herramienta de análisis literario
 *   **🎙️ Podcast Automático:** Genera un guión y un episodio de audio (TTS) para "escuchar" el análisis de tu libro.
 *   **🗣️ Voces de Gemini (gratis con tu clave) y OpenAI**, con selector de voz y velocidad en Ajustes.
 *   **🔊 Escucha en voz alta:** sinopsis, biografía del autor, cada capítulo, cada personaje, el resumen global y el mapa mental, con **play/pausa/parar en la cabecera**, lectura continua entre apartados y reanudación por donde ibas (también con la pantalla bloqueada).
-*   **📊 Cola con seguimiento:** una bola por fase (🟢 hecha, 🟠 en curso, ⚪ sin empezar), qué está haciendo en cada momento y reanudación automática tras reiniciar o quedarse sin cuota.
+*   **📊 Cola con seguimiento:** una bola por apartado del libro, igual que sus pestañas (🟢 hecha, 🟠 en curso, ⚪ sin empezar), qué está haciendo en cada momento y reanudación automática tras reiniciar o quedarse sin cuota.
 *   **💬 Diálogo Literario:** Haz preguntas difíciles a tus libros. La IA responderá basándose estrictamente en el contenido de la obra.
 
 ---
@@ -49,7 +49,7 @@ Para que BookTracker pueda "leer" y "pensar", necesita una llave de acceso:
 5.  ¡Listo! Ya puedes subir tu primer libro.
 
 ### Cómo analiza un libro (6 fases + autor)
-En la cola y en las portadas de los libros en proceso, **una bola por fase**: 🟢 verde = hecha, 🟠 naranja = en curso o a medias, ⚪ gris claro = sin empezar.
+En la cola y en las portadas de los libros en proceso, **una bola por apartado** (Ficha, Capítulos, Personajes, Resumen, Mapa, Podcast): 🟢 verde = hecha, 🟠 naranja = en curso o a medias, ⚪ gris claro = sin empezar.
 
 1. **Identificación:** título, autor, carátula y sinopsis (del propio EPUB/PDF, de Open Library y Google Books, y de tiendas online —Amazon.es y TodosTusLibros, que dan la carátula en alta resolución y la sinopsis del editor—; si aun así falta la sinopsis, la redacta la IA con el texto del libro). Las tiendas limitan las consultas automáticas: si no responden, el análisis continúa sin ellas. Cada dato se guarda en cuanto se obtiene. **Cada fase solo se da por terminada cuando lo está de verdad** y no se pasa a la siguiente antes: la fase 1 no acaba sin sinopsis (tiendas online o, si no, redactada con el principio del libro); la 3, sin todos los capítulos resumidos o marcados como fallidos. Al final, una fase 7 prepara la **biografía y la bibliografía del autor** (si el autor ya está en la biblioteca, la biografía se reutiliza y solo se actualiza la bibliografía).
 2. **Estructura:** capítulos según el índice del libro (los archivos internos del EPUB que no son capítulos se unen al anterior).

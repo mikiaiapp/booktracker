@@ -72,7 +72,7 @@ Cada libro pasa por estas fases, **en orden y sin saltarse ninguna**:
 
 ### La cola de análisis
 Pulsa el botón de capas de la Biblioteca. Verás, para el libro que se está procesando:
-*   **Siete bolas**, una por fase: 🟢 hecha · 🟠 en curso o a medias · ⚪ sin empezar. Las mismas bolas aparecen en la portada de los libros que se están analizando o quedaron a medias.
+*   **Seis bolas**, una por apartado del libro (Ficha, Capítulos, Personajes, Resumen global, Mapa mental, Podcast), como las pestañas: 🟢 hecha · 🟠 en curso o a medias · ⚪ sin empezar. Las mismas bolas aparecen en la portada de los libros que se están analizando o quedaron a medias.
 *   Qué está haciendo **ahora** (por ejemplo, «Buscando el libro en Google Books…»), el modelo de IA que trabaja y **«última actividad hace X s»**. Si pasan más de 2 minutos sin novedades, te avisa en naranja.
 *   Botones para **pausar**, **reanudar**, **quitar** un libro o **parar todo**.
 

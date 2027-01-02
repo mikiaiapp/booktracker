@@ -38,7 +38,7 @@ Biblioteca personal de libros (PDF y EPUB) que se analizan con IA: ficha, capít
 - **Subir**: un archivo o **varios a la vez**, arrastrando; solo PDF y EPUB. También con el **atajo** y creando una **ficha sin archivo** (solo metadatos; el archivo se adjunta luego).
 - Al subir, el libro queda «en cola» y entra en el análisis (§6).
 - **Biblioteca**: rejilla de portadas con búsqueda por título o autor, filtros por **estado de lectura** (Todos, Por leer, Leyendo, Leídos, Compartidos) y por **estado del análisis** (Analizados, A medias, Procesando), cambio de portada y etiqueta de estado.
-- Los libros en proceso o a medias muestran **siete bolas** (una por fase): 🟢 hecha, 🟠 en curso o a medias, ⚪ sin empezar.
+- Los libros en proceso o a medias muestran **seis bolas**, una por pestaña del libro (Ficha —con el autor—, Capítulos —con sus resúmenes—, Personajes, Resumen global, Mapa mental, Podcast): 🟢 hecha, 🟠 en curso o a medias, ⚪ sin empezar.
 - **Cola de análisis** (botón de capas): libro activo con fase, modelo, línea de detalle y «última actividad hace X s» (aviso si pasan 2 min sin novedades), pausar, reanudar, quitar un libro y parar todo.
 
 ## 5. Pantallas

@@ -13,6 +13,9 @@
 ### 🔈 Qué libro suena
 - **Altavoz intermitente sobre la portada** del libro que está sonando (lecturas o podcast) en la biblioteca, incluso si estás en otra pantalla (`utils/nowPlaying.js`, `utils/audioHost.js`).
 
+### 🔵 Bolas de estado como las pestañas
+- Las bolas de las portadas y de la cola son ahora **seis, una por pestaña del libro** (Ficha con el autor · Capítulos con sus resúmenes · Personajes · Resumen global · Mapa mental · Podcast), para que coincidan con lo que se ve dentro del libro. Antes eran siete fases y los resúmenes (fase 3) salían aparte del punto «Capítulos» de la pestaña.
+
 ### 🌙 Noche de trabajo y cola
 - **Corregido: la cola perdía los libros anteriores.** Al forzar un libro se liberaba el hueco del que estaba trabajando, así que se lanzaban en paralelo sin que la cola los recordara (solo se veía el último). Ahora solo se libera el hueco si es el mismo libro; los demás esperan su turno.
 - **«Noche de trabajo» renueva solo los autores con problemas**: sin biografía o con menos de 1.000 caracteres, bibliografía sin unificar, de más de 120 obras o con menos del 30 % con año y portada.

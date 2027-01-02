@@ -335,6 +335,8 @@ async def list_books(
             "phase1_done": p1_done, "phase2_done": p2_done,
             "phase3_done": p3_done, "phase4_done": p4_done,
             "phase5_done": p5_done, "phase6_done": p6_done,
+            "has_global_summary": bool(b.global_summary and len(b.global_summary) > 50),
+            "has_mindmap": bool(b.mindmap_data and len(str(b.mindmap_data)) > 50),
             "created_at": b.created_at, "year": getattr(b, "year", None),
             "has_chapters": has_chapters,
             "has_characters": char_counts.get(b.id, 0) > 0,
