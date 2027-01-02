@@ -36,7 +36,13 @@ export default function JobsPanel() {
   }, [])
 
   if (!d) return <div className="jobs-panel"><p className="jobs-vacio">{err ? 'No se pudo cargar el estado de los trabajos.' : 'Cargando…'}</p></div>
-  const { ia, cola, resumenes, autores: a, trabajos } = d
+  const { ia, cola, resumenes, autores: a, trabajos, worker } = d
+  const relanzar = async () => {
+    try {
+      const { data } = await analysisAPI.relanzarCola()
+      alert(`Encolados ${data.encolados} libros. ${data.activo ? 'Ya hay uno en marcha.' : 'Aún no hay ninguno en marcha.'} En espera: ${data.en_espera}.`)
+    } catch { alert('No se pudo relanzar la cola.') }
+  }
 
   return (
     <div className="jobs-panel">
@@ -46,6 +52,14 @@ export default function JobsPanel() {
           ? <p className="job-ok">✓ Disponible: los trabajos que usan la IA avanzan.</p>
           : <p className="job-wait">⏸ Sin cuota: los trabajos que usan la IA esperan. Se reintenta sobre las <strong>{ia.reintento}</strong>.</p>}
         <p className="job-nota">Hora de referencia del servidor: {d.ahora}</p>
+        {worker && (
+          <p className="job-nota">
+            Worker: {worker.vivo ? '✓ responde' : '✗ no responde'}
+            {worker.activas?.length > 0 ? ` · ejecuta: ${worker.activas.map(t => `${t.nombre.replace('process_book_', '').replace('_task', '')}${t.minutos != null ? ` (${t.minutos} min)` : ''}`).join(', ')}` : ' · sin tarea en ejecución'}
+            {worker.reservadas > 0 ? ` · ${worker.reservadas} esperando turno` : ''}
+          </p>
+        )}
+        <button className="premium-btn secondary" style={{ justifyContent: 'center' }} onClick={relanzar}>Relanzar la cola ahora</button>
       </section>
 
       <section className="job-card">

@@ -111,6 +111,7 @@ export const analysisAPI = {
   downloadUrl: (bookId) => `${BASE}/analysis/${bookId}/download`,
   fillYears: () => api.post('/analysis/fill-years'),
   jobs: () => api.get('/analysis/jobs'),
+  relanzarCola: () => api.post('/analysis/relanzar-cola'),
   repairAllEvents: () => api.post('/analysis/repair-all-events'),
 }
 

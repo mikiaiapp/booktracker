@@ -461,7 +461,33 @@ async def jobs_panel(
                          "actualizado": hora_local(d.get("ts")) if d.get("ts") else None,
                          "reintento": hora_local(d["reintento_ts"]) if d.get("reintento_ts") else None,
                          "reintentos": d.get("reintentos")})
-    return {"ia": ia, "cola": cola, "resumenes": resumenes, "autores": a, "trabajos": trabajos, "ahora": hora_local()}
+    # Diagnóstico del worker (hay un solo hueco: una tarea larga deja esperando a las demás)
+    worker = {"vivo": False, "activas": [], "reservadas": 0}
+    try:
+        from app.workers.celery_app import celery_app
+        def _insp():
+            i = celery_app.control.inspect(timeout=2)
+            return i.ping(), i.active(), i.reserved()
+        ping, act, res = await asyncio.to_thread(_insp)
+        worker["vivo"] = bool(ping)
+        for tareas in (act or {}).values():
+            for t in tareas:
+                desde = t.get("time_start")
+                worker["activas"].append({"nombre": t.get("name", ""), "minutos": int((time.time() - desde) / 60) if desde else None})
+        worker["reservadas"] = sum(len(v) for v in (res or {}).values())
+    except Exception as e:
+        worker["error"] = type(e).__name__
+    return {"ia": ia, "cola": cola, "resumenes": resumenes, "autores": a, "trabajos": trabajos, "worker": worker, "ahora": hora_local()}
+
+
+@router.post("/relanzar-cola")
+async def relanzar_cola(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Vuelve a encolar ya (sin esperar a la autorreparación) los libros con resúmenes sin «Apunte»."""
+    from app.workers.queue_manager import get_state, resume
+    resume(current_user.id)
+    n = await _encolar_restyle(current_user.id, db)
+    st = get_state(current_user.id) or {}
+    return {"encolados": n, "activo": bool(st.get("active")), "en_espera": len(st.get("queue") or [])}
 
 
 @router.post("/fill-years")
