@@ -13,3 +13,8 @@
 .notif-item.nueva { background: rgba(201,169,110,0.15); }
 .notif-body { opacity: 0.8; }
 .notif-date { opacity: 0.55; font-size: 11px; margin-top: 2px; }
+
+/* En el móvil en vertical la campana va arriba, junto a la inicial: la de la barra inferior sobra */
+@media (max-width: 768px) and (orientation: portrait) {
+  .notif-nav { display: none; }
+}
