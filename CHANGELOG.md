@@ -23,6 +23,11 @@
 ### 🔒 Archivos con DRM o texto ilegible
 - Al detectar la estructura, el análisis **comprueba si el archivo tiene DRM** (EPUB con `rights.xml` o capítulos/imágenes cifrados; PDF con contraseña) **o si el texto extraído es ilegible** (menos del 70 % de letras), y se detiene con un mensaje claro («Sube una copia sin DRM») en lugar de resumir basura y gastar cuota de IA. La ofuscación de fuentes del EPUB no cuenta como DRM. No se intenta quitar ninguna protección.
 
+### 👤 Autores: foto grande, volver al autor y variantes del mismo libro
+- **Foto del autor más grande**: retrato de 60×76 px en la lista (antes un círculo de 36) y de 120×150 en su ficha (se quita la foto pequeña duplicada de la biografía).
+- **Al volver atrás desde un libro, se sigue en el autor** (y en la misma pestaña Todos / Analizados / No analizados) en lugar de ir a la Biblioteca: el botón de la ficha del libro pone «‹ Autor» cuando se llegó desde un autor, y la selección se recuerda también en la sesión (`authors_nav`).
+- **Variantes del mismo libro** (Trágate / Tráguese / Trague ese sapo): se unen si tienen la misma fecha de publicación y el título casi igual; si a alguna aún le falta la fecha, se exige un parecido mayor; y también la misma fecha con la misma carátula. Con la bibliografía real: Brian Tracy 222 → 206, Sidney Sheldon 192 → 167; Carmen Mola y Mikel Santiago no cambian.
+
 ### 🔢 Un solo recuento de obras por autor
 - El número de «libros» de la lista lateral (p. ej. 149 en Bram Stoker) y el de la ficha del autor (1 analizado + 29 no analizados) salían de cuentas distintas; ahora ambos usan la misma función (`buildObras`): analizados + no analizados, sin repetidos, antologías, ediciones extranjeras ni modernas.
 

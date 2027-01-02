@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom'
+import { useParams, useNavigate, useLocation, Link, useSearchParams } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import toast from 'react-hot-toast'
 import {
@@ -100,6 +100,7 @@ class ErrorBoundary extends React.Component {
 export default function BookPage() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const { confirm, modal: confirmModal } = useConfirm()
   const [data, setData] = useState(null)
   const [prevData, setPrevData] = useState(null)
@@ -1615,7 +1616,9 @@ export default function BookPage() {
     <div className="book-page">
       <div className="book-hero">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-          <button className="back-btn" onClick={() => navigate('/')}><ArrowLeft size={16} /> Biblioteca</button>
+          <button className="back-btn" onClick={() => (location.state?.from === 'authors'
+            ? navigate('/authors', { state: { author: location.state.author, filter: location.state.filter } })
+            : navigate('/'))}><ArrowLeft size={16} />{location.state?.from === 'authors' ? ' Autor' : ' Biblioteca'}</button>
           <button className="sync-btn-small" onClick={() => load(true)} title="Sincronizar estado"><RefreshCw size={16} className={loading ? 'spinning' : ''} /></button>
         </div>
         <div className="hero-content">

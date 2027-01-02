@@ -53,12 +53,17 @@ export default function AuthorsPage() {
     authorsAPI.list().then(r => {
       setAuthors(r.data)
       setLoading(false)
-      // Si venimos desde la ficha de un libro, seleccionar el autor automáticamente
-      const targetAuthor = location.state?.author
+      // Volver al mismo autor y a la misma pestaña (Todos / Analizados / No analizados) al regresar de un libro:
+      // lo dice el estado de la navegación y, si no, lo último que se vio en esta sesión
+      let guardado = {}
+      try { guardado = JSON.parse(sessionStorage.getItem('authors_nav') || '{}') } catch { /* sin sesión */ }
+      const targetAuthor = location.state?.author || guardado.author
       if (targetAuthor) {
         const found = r.data.find(a => a.name === targetAuthor)
         if (found) setSelected(found)
       }
+      const f = location.state?.filter || guardado.filter
+      if (['all', 'analyzed', 'unanalyzed'].includes(f)) setBiblioFilter(f)
     }).catch(() => setLoading(false))
   }, [])
 
@@ -111,6 +116,10 @@ export default function AuthorsPage() {
   const [merging, setMerging] = useState(false)
   const [mergeDialog, setMergeDialog] = useState(null) // { a, b } → elegir cuál es canónico
   const [biblioFilter, setBiblioFilter] = useState('all') // 'all' | 'analyzed' | 'unanalyzed'
+  // Recuerda autor y pestaña: al volver atrás desde un libro se sigue en la parte del autor
+  useEffect(() => {
+    try { sessionStorage.setItem('authors_nav', JSON.stringify({ author: selected?.name || null, filter: biblioFilter })) } catch { /* sin sesión */ }
+  }, [selected, biblioFilter])
   const [deletingBook, setDeletingBook] = useState({})
   const [deduping, setDeduping] = useState(false)
   const [deletingAuthor, setDeletingAuthor] = useState(false)
@@ -346,7 +355,17 @@ export default function AuthorsPage() {
         if (esSubtituloDe(corto, largo)) return ex
         // 3) misma base de título (3+ palabras) y la misma carátula: dos ediciones del mismo libro con subtítulos distintos
         const bk = baseClave(item.title)
-        if (bk.split(' ').length >= 3 && bk === baseClave(ex.title) && item.cover_url && item.cover_url === ex.cover_url) return ex
+        const bk2 = baseClave(ex.title)
+        if (bk.split(' ').length >= 3 && bk === bk2 && item.cover_url && item.cover_url === ex.cover_url) return ex
+        // 4) misma fecha de publicación y título casi igual (variantes de ortografía: Trágate / Tráguese / Trague ese sapo): es el mismo libro
+        //    Si a alguno le falta la fecha (aún no se ha buscado), se exige un parecido mayor
+        if (bk.length >= 8 && bk2.length >= 8 && mismosNumeros(bk, bk2)) {
+          const d = editDist(bk, bk2)
+          if (item.year && ex.year && item.year === ex.year && d <= 0.3) return ex
+          if ((!item.year || !ex.year) && d <= 0.2) return ex
+        }
+        // 5) misma fecha y la misma carátula: es el mismo libro aunque el título venga distinto (traducciones, subtítulos)
+        if (item.year && ex.year && item.year === ex.year && item.cover_url && item.cover_url === ex.cover_url) return ex
       }
       return null
     }
@@ -591,7 +610,6 @@ export default function AuthorsPage() {
               <div className="author-section">
                 <h3>Biografía</h3>
                 <div className="author-bio-row">
-                  {selected.photo && <img className="author-photo" src={selected.photo} alt={selected.name} loading="lazy" referrerPolicy="no-referrer" onError={e => { e.currentTarget.style.display = 'none' }} />}
                   <p>{selected.bio}</p>
                 </div>
               </div>
@@ -668,7 +686,7 @@ export default function AuthorsPage() {
                       </>
                     )
                     return item.libro ? (
-                      <Link key={i} to={`/book/${item.libro.id}`} className={`ref-item ${item.analizado ? 'ref-analizado' : ''}`} style={{ textDecoration: 'none', position: 'relative' }}>
+                      <Link key={i} to={`/book/${item.libro.id}`} state={{ from: 'authors', author: selected.name, filter: biblioFilter }} className={`ref-item ${item.analizado ? 'ref-analizado' : ''}`} style={{ textDecoration: 'none', position: 'relative' }}>
                         {contenido}
                       </Link>
                     ) : (
