@@ -299,7 +299,7 @@ export default function AuthorsPage() {
   }
 
   // Antologías, adaptaciones, guías, homenajes… que figuran bajo el nombre del autor pero no son obras suyas
-  const NO_ES_OBRA = /antolog|\blos mejores (cuentos|relatos)|\bobras? (completas|escogidas|selectas)|\b(cuentos|relatos) (completos|escogidos|selectos)|maestros de la prosa|novelistas imprescindibles|traducid[oa] y adaptad|\badaptad[oa]\b|edici[oó]n (adaptada|escolar|biling[uü]e)|\b(en )?c[oó]mic\b|graphic novel|audio ?(libro|book)|study guide|gu[ií]a de (estudio|lectura)|cuaderno de|^(resumen|summary|an[aá]lisis|analysis|gu[ií]a|guide) (de|of)\b|\bbox ?set\b|\bcomplete works\b/i
+  const NO_ES_OBRA = /antolog|\blos mejores (cuentos|relatos)|\bobras? (completas|escogidas|selectas)|\b(cuentos|relatos) (completos|escogidos|selectos)|maestros de la prosa|novelistas imprescindibles|traducid[oa] y adaptad|\badaptad[oa]\b|edici[oó]n (adaptada|escolar|biling[uü]e)|\b(en )?c[oó]mic\b|graphic novel|audio ?(libro|book)|study guide|gu[ií]a de (estudio|lectura)|cuaderno de|^(resumen|summary|an[aá]lisis|analysis|gu[ií]a|guide) (de|of)\b|\bbox(ed)? ?set\b|\bcomplete works\b|\bbooks? collection\b|\bcollection set\b|\bseries \d+ books\b|\bestoig\b|\bestuche\b|\s\+\s|\btrilog|\btetralog|travel journal|diario de viaje|elokuvana|matkap/i
   const noEsObra = (title, authorName) => {
     const t = title || ''
     if (NO_ES_OBRA.test(t) || NO_ES_OBRA.test(t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''))) return true
@@ -344,10 +344,14 @@ export default function AuthorsPage() {
       return new RegExp('^[^a-z0-9]*' + ws.join('[^a-z0-9]+') + '\\s*[:!?/\\-–—.]').test(crudo(largo))
     }
     const parecido = (item, k) => {
-      if (k.length < 10) return null
+      if (k.length < 6) return null
       for (const ex of out) {
         const k2 = normTitle(ex.title)
-        if (k2.length < 10) continue
+        if (k2.length < 6) continue
+        // Títulos cortos (6-9 letras): solo si son casi idénticos y las fechas no se contradicen
+        if ((k.length < 10 || k2.length < 10) && mismosNumeros(k, k2) && editDist(k, k2) <= 0.2 &&
+            !(item.year && ex.year && item.year !== ex.year)) return ex
+        if (k.length < 10 || k2.length < 10) continue
         // 1) casi idénticos (misma obra en catalán/italiano/español…), sin unir nunca volúmenes con números distintos
         if (mismosNumeros(k, k2) && editDist(k, k2) <= 0.15) return ex
         // 2) uno es el título y el otro ese mismo título con subtítulo o traducción detrás
@@ -386,9 +390,9 @@ export default function AuthorsPage() {
         continue
       }
       const copy = { ...item }
-      // Edición en otro idioma: lo dice el servidor (idioma real) o, si aún no, el grupo del ISBN
-      const idi = isbnIdioma(copy.isbn)
-      if (copy.foreign === undefined && idi && idi !== 'es') { copy.foreign = true; copy.edlang = copy.edlang || idi }
+      if (copy.foreign && IDIOMAS_PROPIOS.includes(String(copy.edlang || '').toLowerCase())) copy.foreign = false
+      // Edición en otro idioma: solo si lo dice el servidor (idioma real de la edición). El grupo del ISBN NO basta: un título en
+      // español con ISBN extranjero suele ser la propia obra (su única edición conocida) y ocultarla dejaba la bibliografía corta
       out.push(copy)
       keys.forEach(k => byKey.set(k, copy))
       isbns.forEach(i => byIsbn.set(i, copy))
@@ -396,16 +400,24 @@ export default function AuthorsPage() {
     return out
   }
 
+  // Idiomas que no cuentan como «otro idioma»: español, catalán, gallego, euskera e inglés (muchos autores escriben en inglés y su
+  // edición original lo es)
+  const IDIOMAS_PROPIOS = ['es', 'spa', 'ca', 'cat', 'gl', 'glg', 'eu', 'eus', 'en', 'eng']
+
   // UNA sola cuenta de las obras de un autor, para la lista lateral y para su ficha: analizados, no analizados (fichas de la
   // biblioteca + obras del autor que no tienes, sin repetir y sin antologías) y aparte las ediciones en otros idiomas y modernas
   const buildObras = (author) => {
     const mine = uniqueBooks(author.books)
     const esAnalizado = (b) => b.status === 'complete' || b.phase3_done
     const analizados = mine.filter(esAnalizado).sort((a, b) => (b.year || 0) - (a.year || 0))
-    const fichas = mine.filter(b => !esAnalizado(b) && !noEsObra(b.title, author.name)).map(b => ({
-      title: b.title, year: b.year, isbn: b.isbn, cover_url: coverSrc(b) || b.cover_url,
-      synopsis: b.synopsis, libro: b,
-    }))
+    const fichas = mine.filter(b => !esAnalizado(b) && !noEsObra(b.title, author.name)).map(b => {
+      const lang = (b.language || '').toLowerCase()
+      const propio = !lang || IDIOMAS_PROPIOS.includes(lang)        // idioma desconocido: no se esconde
+      return {
+        title: b.title, year: b.year, isbn: b.isbn, cover_url: coverSrc(b) || b.cover_url,
+        synopsis: b.synopsis, libro: b, ...(propio ? {} : { foreign: true, edlang: lang }),
+      }
+    })
     const externas = uniqueBiblio(author.bibliography, author.name).filter(i => !isAlreadyInApp(i, mine))
     const todasNo = uniqueBiblio([...fichas, ...externas], author.name).map(it => {
       const f = fichas.find(x => normTitle(x.title) === normTitle(it.title))
@@ -733,7 +745,7 @@ export default function AuthorsPage() {
                 </div>
 
                 {(() => {
-                  const IDIOMAS = { fin: 'finés', fre: 'francés', fra: 'francés', eng: 'inglés', ger: 'alemán', deu: 'alemán', ita: 'italiano', por: 'portugués', dut: 'neerlandés', nld: 'neerlandés', swe: 'sueco', nor: 'noruego', dan: 'danés', pol: 'polaco', rus: 'ruso', tur: 'turco', heb: 'hebreo', gre: 'griego', ell: 'griego', cze: 'checo', ces: 'checo', hun: 'húngaro', rum: 'rumano', ron: 'rumano', jpn: 'japonés', kor: 'coreano', chi: 'chino', zho: 'chino' }
+                  const IDIOMAS = { fin: 'finés', fr: 'francés', it: 'italiano', de: 'alemán', pt: 'portugués', nl: 'neerlandés', ru: 'ruso', sv: 'sueco', pl: 'polaco', fre: 'francés', fra: 'francés', eng: 'inglés', ger: 'alemán', deu: 'alemán', ita: 'italiano', por: 'portugués', dut: 'neerlandés', nld: 'neerlandés', swe: 'sueco', nor: 'noruego', dan: 'danés', pol: 'polaco', rus: 'ruso', tur: 'turco', heb: 'hebreo', gre: 'griego', ell: 'griego', cze: 'checo', ces: 'checo', hun: 'húngaro', rum: 'rumano', ron: 'rumano', jpn: 'japonés', kor: 'coreano', chi: 'chino', zho: 'chino' }
                   const { analizados, noAnalizados, extranjeras, todasNo } = buildObras(selected)
 
                   const tarjeta = (item, i) => {

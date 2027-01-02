@@ -23,6 +23,12 @@
 ### 🔒 Archivos con DRM o texto ilegible
 - Al detectar la estructura, el análisis **comprueba si el archivo tiene DRM** (EPUB con `rights.xml` o capítulos/imágenes cifrados; PDF con contraseña) **o si el texto extraído es ilegible** (menos del 70 % de letras), y se detiene con un mensaje claro («Sube una copia sin DRM») en lugar de resumir basura y gastar cuota de IA. La ofuscación de fuentes del EPUB no cuenta como DRM. No se intenta quitar ninguna protección.
 
+### 📚 Bibliografías menos cortas (Dan Brown)
+- **Corregido:** el idioma deducido del grupo del ISBN escondía como «edición extranjera» obras reales con título en español (Dan Brown: 16 de 17 obras, entre ellas *Origen*, *La fortaleza digital* o *Ángeles y demonios*, por tener ISBN finlandés, neerlandés o de Amazon). Ahora solo se considera edición en otro idioma lo que dice el **idioma real** (de la ficha o el de la edición en Open Library), y el español, catalán, gallego, euskera e **inglés** no cuentan como «otro idioma».
+- La pasada de completado consulta el **idioma de las fichas** que no lo tienen (hasta 150 por pasada) para separar bien las ediciones extranjeras.
+- Títulos cortos casi iguales (*Infierno* / *Inferno*, *Origen* / *Origin*) se unen si las fechas no se contradicen; «Travel Journal» y similares no cuentan como obras.
+- **Mientras se completan los idiomas**, algunos autores con muchas ediciones (Bram Stoker, Brian Tracy) mostrarán temporalmente más entradas de las reales.
+
 ### 🔎 Buscador y filtros de autores
 - **Buscador** por nombre o apellido (sin tildes, varias palabras en cualquier orden: «ruiz zafon», «tracy brian»).
 - **Filtro por inicial del apellido** (A-Z y #): las letras sin ningún autor —con la búsqueda y el estado actuales— salen **atenuadas**; pulsar la letra activa la quita.

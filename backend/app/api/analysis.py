@@ -1571,7 +1571,7 @@ async def list_authors(
     result = await db.execute(
         select(Book.author, Book.author_bio, Book.author_bibliography,
                Book.id, Book.title, Book.cover_local, Book.cover_url, Book.year, Book.status,
-               Book.phase3_done, Book.isbn, Book.synopsis, Book.author_photo, Book.author_years)
+               Book.phase3_done, Book.isbn, Book.synopsis, Book.author_photo, Book.author_years, Book.language)
         .where(
             Book.author.isnot(None),
             Book.author.in_(select(analyzed_subq.c.author))
@@ -1646,6 +1646,7 @@ async def list_authors(
             "phase3_done": row.phase3_done,
             "isbn":       row.isbn,
             "synopsis":   row.synopsis,
+            "language":   row.language,
         })
 
     for author_data in authors.values():

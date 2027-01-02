@@ -985,6 +985,21 @@ def fill_years_task(user_id: str):
                 await db.commit()
                 await asyncio.sleep(1)
 
+            # 0b) Idioma real de las fichas que no lo tienen (Open Library, por ISBN): sirve para separar las ediciones en otros idiomas
+            hechas = 0
+            for b in books:
+                if b.language or not b.isbn or getattr(b, "shared_by_user_id", None) is not None or hechas >= 150:
+                    continue
+                if r.get(f"btq:{user_id}:lang:{b.id}"):
+                    continue
+                r.set(f"btq:{user_id}:lang:{b.id}", "1", ex=14 * 86400)
+                info = await edition_info(b.isbn)
+                await asyncio.sleep(1)
+                hechas += 1
+                if info.get("lang"):
+                    b.language = info["lang"]
+                    await db.commit()
+
             # 1) Libros y fichas: año, carátula y sinopsis que falten (se reintenta como mucho cada día por libro)
             for b in books:
                 if getattr(b, "shared_by_user_id", None) is not None:
@@ -1038,7 +1053,7 @@ def fill_years_task(user_id: str):
                         await asyncio.sleep(1)
                         e = dict(e)
                         e["edlang"] = info.get("lang", "")
-                        if info.get("lang") and info["lang"] not in ("spa", "cat", "glg", "eus"):
+                        if info.get("lang") and info["lang"] not in ("spa", "cat", "glg", "eus", "eng"):
                             e["foreign"] = True
                             if info.get("title") and info["title"] != e.get("title"):
                                 e["aliases"] = sorted(set(e.get("aliases") or []) | {e["title"]})
