@@ -23,6 +23,11 @@
 ### 🔒 Archivos con DRM o texto ilegible
 - Al detectar la estructura, el análisis **comprueba si el archivo tiene DRM** (EPUB con `rights.xml` o capítulos/imágenes cifrados; PDF con contraseña) **o si el texto extraído es ilegible** (menos del 70 % de letras), y se detiene con un mensaje claro («Sube una copia sin DRM») en lugar de resumir basura y gastar cuota de IA. La ofuscación de fuentes del EPUB no cuenta como DRM. No se intenta quitar ninguna protección.
 
+### 🧩 Mismo libro en varios idiomas: lo resuelve el botón
+- La IA de la limpieza ve **toda la bibliografía de un autor de una vez** (hasta 350 títulos, antes trozos de 80 que separaban las traducciones), con el **año** y el **idioma** de cada título y **con los libros de tu biblioteca** (fichas incluidas). Agrupa la obra con su traducción (*The Da Vinci Code* / *El código Da Vinci*, *El último secreto* / *El secreto de los secretos*, *El gran engany* / *La conspiración*).
+- La pantalla de autores **usa esos grupos**: las fichas que son la misma obra que un libro analizado desaparecen de «no analizados», y las fichas que son la misma obra entre sí se unen (fusión transitiva por alias). Antes una entrada de la bibliografía que coincidía con una ficha se descartaba antes de poder unir las demás.
+- Con alias simulados de la IA para Dan Brown, las tres repeticiones quedan unidas (de 17 a 14 obras). Lo real depende de que la IA responda (cuota).
+
 ### 🌙 «Noche de trabajo: arreglar autores»
 - El botón de Ajustes → IA **arregla ahora los autores**: tarea `fix_authors_task` (foto y años de vida, idioma de las fichas, idioma real de las ediciones de cada bibliografía —las de otro idioma se marcan y recuperan su título real—, y bibliografías limpias con la IA: repetidos, antologías y traducciones; se rehacen las ya limpiadas con reglas antiguas, versión `RC_VERSION`), y a continuación la pasada de completado de carátulas, sinopsis y años. Pide de nuevo la biografía (fase 7) solo a los autores sin ella o con una muy corta, y reanuda los capítulos pendientes. Ya no rehace biografías ni bibliografías enteras de todos los autores.
 

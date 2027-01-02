@@ -378,7 +378,22 @@ export default function AuthorsPage() {
       if (!item?.title || !item.title.trim() || item.title.length > 110 || noEsObra(item.title, authorName)) continue   // vacío, una frase, o una antología/guía
       const keys = itemTitles(item).map(normTitle).filter(Boolean)
       const isbns = itemIsbns(item)
-      const hit = keys.map(k => byKey.get(k)).find(Boolean) || isbns.map(i => byIsbn.get(i)).find(Boolean) || (keys[0] ? parecido(item, keys[0]) : null)
+      // Todas las entradas ya vistas que comparten algún título, alias o ISBN con esta: se unen en una (fusión transitiva)
+      const previos = [...new Set([...keys.map(k => byKey.get(k)), ...isbns.map(i => byIsbn.get(i))].filter(Boolean))]
+      let hit = previos[0] || (keys[0] ? parecido(item, keys[0]) : null)
+      for (const otro of previos.slice(1)) {
+        if (otro === hit) continue
+        hit.aliases = [...new Set([...(hit.aliases || []), otro.title, ...(otro.aliases || [])])].filter(t => t !== hit.title)
+        hit.isbns = [...new Set([...(hit.isbns || []), ...(otro.isbns || []), ...itemIsbns(otro)])]
+        if (!hit.cover_url && otro.cover_url) hit.cover_url = otro.cover_url
+        if (!hit.synopsis && otro.synopsis) hit.synopsis = otro.synopsis
+        if (!hit.libro && otro.libro) hit.libro = otro.libro
+        if (otro.year && (!hit.year || otro.year < hit.year)) hit.year = otro.year
+        hit.foreign = Boolean(hit.foreign && otro.foreign)
+        out.splice(out.indexOf(otro), 1)
+        itemTitles(otro).map(normTitle).filter(Boolean).forEach(k => byKey.set(k, hit))
+        itemIsbns(otro).forEach(i => byIsbn.set(i, hit))
+      }
       if (hit) {
         hit.foreign = Boolean(hit.foreign && (item.foreign ?? (isbnIdioma(item.isbn) && isbnIdioma(item.isbn) !== 'es')))
         if (!hit.cover_url && item.cover_url) hit.cover_url = item.cover_url
@@ -410,7 +425,11 @@ export default function AuthorsPage() {
     const mine = uniqueBooks(author.books)
     const esAnalizado = (b) => b.status === 'complete' || b.phase3_done
     const analizados = mine.filter(esAnalizado).sort((a, b) => (b.year || 0) - (a.year || 0))
-    const fichas = mine.filter(b => !esAnalizado(b) && !noEsObra(b.title, author.name)).map(b => {
+    // Grupos de títulos que son la misma obra (original + traducciones), tal como los dejó la limpieza de la bibliografía
+    const grupos = (author.bibliography || []).map(it => new Set(itemTitles(it).map(normTitle).filter(Boolean)))
+    const mismaObra = (t1, t2) => { const a = normTitle(t1), b = normTitle(t2); return a === b || grupos.some(g => g.has(a) && g.has(b)) }
+    const fichas = mine.filter(b => !esAnalizado(b) && !noEsObra(b.title, author.name) &&
+      !analizados.some(a => mismaObra(a.title, b.title))).map(b => {
       const lang = (b.language || '').toLowerCase()
       const propio = !lang || IDIOMAS_PROPIOS.includes(lang)        // idioma desconocido: no se esconde
       return {
@@ -418,7 +437,9 @@ export default function AuthorsPage() {
         synopsis: b.synopsis, libro: b, ...(propio ? {} : { foreign: true, edlang: lang }),
       }
     })
-    const externas = uniqueBiblio(author.bibliography, author.name).filter(i => !isAlreadyInApp(i, mine))
+    // Las entradas de la bibliografía solo se descartan si son un libro YA ANALIZADO; las que coinciden con una ficha se unen a ella
+    // (así sus alias enlazan fichas que son la misma obra en otro idioma)
+    const externas = uniqueBiblio(author.bibliography, author.name).filter(i => !isAlreadyInApp(i, analizados))
     const todasNo = uniqueBiblio([...fichas, ...externas], author.name).map(it => {
       const f = fichas.find(x => normTitle(x.title) === normTitle(it.title))
       return f ? { ...it, libro: f.libro } : it

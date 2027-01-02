@@ -155,7 +155,7 @@ def _json_from(text: str):
         return None
 
 
-async def cluster_with_ai(entries: list, author: str, call_ai, api_keys=None, chunk: int = 80, on_step=None, status: dict = None) -> list:
+async def cluster_with_ai(entries: list, author: str, call_ai, api_keys=None, chunk: int = 350, on_step=None, status: dict = None) -> list:
     """
     Nivel 2: une traducciones y títulos distintos de la misma obra. `call_ai(system, user, max_tokens, api_keys)`
     devuelve (texto, modelo). Ante cualquier fallo devuelve las entradas tal cual.
@@ -171,13 +171,17 @@ async def cluster_with_ai(entries: list, author: str, call_ai, api_keys=None, ch
             continue
         if on_step:
             on_step("Bibliografía del autor: uniendo traducciones y ediciones…")
-        lista = "\n".join(f"{i}. {e['title']}" + (f" ({e['year']})" if e.get("year") else "") for i, e in enumerate(part, 1))
+        def _linea(i, e):
+            lang = e.get("edlang") or e.get("lang") or ""
+            return f"{i}. {e['title']}" + (f" ({e['year']})" if e.get("year") else "") + (f" [{lang}]" if lang else "")
+        lista = "\n".join(_linea(i, e) for i, e in enumerate(part, 1))
         try:
             texto, _m = await call_ai(
                 "Eres un bibliógrafo riguroso. Respondes SOLO con JSON válido.",
                 f"Lista de libros atribuidos al autor «{author}»:\n{lista}\n\n"
-                "Agrupa los números que son la MISMA obra: traducciones a otros idiomas, reediciones, nuevas ediciones "
-                "o el mismo libro con otro título/subtítulo. NO agrupes obras distintas aunque sean de la misma saga, "
+                "Agrupa los números que son la MISMA obra: traducciones a otros idiomas (incluidos catalán, inglés, italiano, francés…), "
+                "reediciones, nuevas ediciones o el mismo libro con otro título/subtítulo. Entre corchetes va el idioma cuando se conoce; "
+                "la misma obra con el título original y su traducción (p. ej. «The Da Vinci Code» y «El código Da Vinci») ES un grupo. NO agrupes obras distintas aunque sean de la misma saga, "
                 "ni volúmenes distintos, ni una obra con su adaptación o antología. Ante la duda, NO agrupes. "
                 "Para cada grupo (mínimo 2 números) da el título canónico en castellano (edición de España; si no "
                 "está traducido, el original).\n"
@@ -233,7 +237,11 @@ async def reconcile(entries: list, library_titles: list, author: str, call_ai, a
     que ya tiene, para que «La núvia gitana» o «La fiancée gitane» cuelguen de «La novia gitana»). Los libros de la biblioteca sin
     obra equivalente en la bibliografía no se añaden a ella.
     """
-    lib = [{"title": t, "_libonly": True} for t in (library_titles or []) if t and t.strip()]
+    lib = []
+    for t in (library_titles or []):
+        d = t if isinstance(t, dict) else {"title": t}
+        if d.get("title") and d["title"].strip():
+            lib.append({"title": d["title"], "year": d.get("year"), "lang": d.get("language"), "_libonly": True})
     todo = dedupe(list(entries) + lib, author)
     # Sin IA: títulos casi idénticos a uno de la biblioteca (p. ej. «La núvia gitana» / «La novia gitana»)
     libs = [e for e in todo if e.get("_libonly")]

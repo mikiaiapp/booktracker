@@ -1192,7 +1192,7 @@ def fix_authors_task(user_id: str):
                 if not bib or a in hechos or all(isinstance(e, dict) and e.get("rc") == RC_VERSION for e in bib):
                     continue
                 hechos.add(a)
-                mios = [x.title for x in books if (x.author or "").lower() == a]
+                mios = [{"title": x.title, "year": x.year, "language": x.language} for x in books if (x.author or "").lower() == a]
                 try:
                     limpia = await reconcile(bib, mios, b.author, _call_ai, api_keys=keys, status={"ok": True})
                     if limpia:
