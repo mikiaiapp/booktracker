@@ -33,3 +33,9 @@
 .job-barra-vivo { height: 6px; border-radius: 3px; background: rgba(0,0,0,0.08); overflow: hidden; margin: 0.3rem 0 0.4rem; }
 .job-barra-vivo-relleno { height: 100%; border-radius: 3px; background: linear-gradient(90deg, #c9a96e, #e8d4a2, #c9a96e); background-size: 200% 100%; animation: job-brillo 1.6s linear infinite; transition: width 0.6s; }
 @keyframes job-brillo { from { background-position: 0 0; } to { background-position: -200% 0; } }
+
+.job-ahora-bloque { margin: 0.4rem 0 0.8rem; }
+.job-cola-lista { list-style: none; margin: 0.4rem 0; padding: 0; display: grid; gap: 0.3rem; }
+.job-cola-lista li { display: flex; justify-content: space-between; gap: 0.6rem; padding: 0.4rem 0; border-bottom: 1px solid rgba(0,0,0,0.07); font-size: 0.92rem; }
+.job-detalles { margin: 0.3rem 0 0.6rem; font-size: 0.85rem; }
+.job-detalles summary { cursor: pointer; opacity: 0.75; }

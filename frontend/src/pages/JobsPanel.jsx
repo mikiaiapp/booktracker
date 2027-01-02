@@ -45,6 +45,16 @@ export default function JobsPanel() {
     } catch { alert('No se pudo relanzar la cola.') }
   }
 
+  // Lo que el worker ejecuta de verdad (hace una sola cosa a la vez), con nombres legibles
+  const ETIQUETAS = { fill_years_task: ['fill_years', 'Completar carátulas, sinopsis y años'], fix_authors_task: ['fix_authors', 'Arreglar autores'] }
+  const ahora = (worker?.activas || []).map(t => {
+    const e = ETIQUETAS[t.nombre]
+    if (e) return { libro: false, etiqueta: e[1], detalle: trabajos.find(x => x.id === e[0])?.detalle, minutos: t.minutos }
+    return { libro: Boolean(cola.activo), etiqueta: t.nombre, minutos: t.minutos }
+  }).filter(t => !t.libro || cola.activo)
+  if (ahora.length === 0 && cola.activo && cola.activo.hace_seg <= 90) ahora.push({ libro: true })   // sin datos del worker: se fía del libro activo
+  const colaEsperaWorker = Boolean(cola.activo) && !ahora.some(t => t.libro)   // el libro activo aún no ha arrancado: el worker está con otra cosa
+
   return (
     <div className="jobs-panel">
       <section className="job-card">
@@ -60,57 +70,67 @@ export default function JobsPanel() {
             {worker.reservadas > 0 ? ` · ${worker.reservadas} esperando turno` : ''}
           </p>
         )}
-        <button className="premium-btn secondary" style={{ justifyContent: 'center' }} onClick={relanzar}>Relanzar la cola ahora</button>
       </section>
 
+      {/* 1 · Lo que se está haciendo AHORA */}
       <section className="job-card">
-        <h3>Cola de análisis · formato nuevo de los resúmenes</h3>
-        <p className="job-expl">
-          La cola está <strong>añadiendo el «Apunte»</strong> (un breve análisis de 2-3 frases al final) a los resúmenes de capítulo que todavía no lo tienen.
-          Trabaja <strong>libro a libro</strong>: lee el resumen que ya existe, escribe el apunte y lo añade; no vuelve a resumir el capítulo.
-          Mientras tanto los libros siguen analizados y, si la IA se queda sin cuota, la cola espera y sigue sola.
-        </p>
+        <h3>Haciendo ahora</h3>
+        {ahora.length === 0
+          ? <p className="job-nota">Nada en ejecución en este momento.</p>
+          : ahora.map((t, i) => t.libro
+            ? (() => {
+                const a = cola.activo
+                const parado = a.hace_seg > 90
+                return (
+                  <div key={i} className="job-ahora-bloque">
+                    <p className="job-ahora"><span className={`job-pulso ${parado ? 'espera' : ''}`} /><strong>{a.titulo}</strong>{PASOS[a.fase] ? ` · ${PASOS[a.fase]}` : ''}</p>
+                    {!parado && <div className="job-barra-vivo"><div className="job-barra-vivo-relleno" style={{ width: `${Math.max(a.pct, 4)}%` }} /></div>}
+                    <p className="job-nota">{a.mensaje}{a.modelo ? ` · ${a.modelo}` : ''}{a.detalle ? ` · ${a.detalle}` : ''}</p>
+                    <p className={parado ? 'job-wait' : 'job-ok'}>{parado ? `⏳ Sin actividad desde hace ${Math.round(a.hace_seg / 60)} min.` : `● Trabajando · última actividad hace ${a.hace_seg} s`}</p>
+                  </div>)
+              })()
+            : (
+              <div key={i} className="job-ahora-bloque">
+                <p className="job-ahora"><span className="job-pulso" /><strong>{t.etiqueta}</strong></p>
+                <div className="job-barra-vivo"><div className="job-barra-vivo-relleno" style={{ width: '100%' }} /></div>
+                {t.detalle && <p className="job-nota">{t.detalle}</p>}
+                <p className="job-ok">● En marcha{t.minutos != null ? ` desde hace ${t.minutos} min` : ''}</p>
+              </div>
+            ))}
+        {colaEsperaWorker && (
+          <p className="job-wait">⏳ El libro «{cola.activo.titulo}» ya tiene su turno pero espera a que el worker acabe lo anterior: hace una sola cosa a la vez.</p>
+        )}
+      </section>
 
-        <h4 className="job-sub">Ahora</h4>
-        {cola.activo
-          ? (() => {
-              const a = cola.activo
-              const ocupado = worker?.activas?.find(t => !/process_book_phase3/.test(t.nombre))   // el worker hace una sola cosa a la vez
-              const parado = a.hace_seg > 90
-              return (<>
-                <p className="job-ahora">
-                  <span className={`job-pulso ${parado ? 'espera' : ''}`} />
-                  <strong>{a.titulo}</strong>{PASOS[a.fase] ? ` · ${PASOS[a.fase]}` : ''}
-                </p>
-                {!parado && <div className="job-barra-vivo"><div className="job-barra-vivo-relleno" style={{ width: `${Math.max(a.pct, 4)}%` }} /></div>}
-                <p className="job-nota">{a.mensaje}{a.modelo ? ` · ${a.modelo}` : ''}</p>
-                <p className={parado ? 'job-wait' : 'job-ok'}>
-                  {parado
-                    ? (ocupado
-                      ? `⏳ Esperando turno: el worker está ocupado con «${ocupado.nombre.replace('_task', '')}»${ocupado.minutos != null ? ` desde hace ${ocupado.minutos} min` : ''}. Hace una sola cosa a la vez y seguirá al acabar.`
-                      : `⏳ Sin actividad desde hace ${Math.round(a.hace_seg / 60)} min.`)
-                    : `● Trabajando · última actividad hace ${a.hace_seg} s`}
-                </p>
-              </>)
-            })()
-          : <p className="job-nota">
-              {resumenes.viejos > 0 && !cola.pausada && ia.con_cuota
-                ? 'La cola está vacía y quedan resúmenes por hacer: se vuelve a llenar sola en unos minutos (si no se hace, entra de nuevo en Biblioteca).'
-                : 'La cola está parada: no hay ningún libro en marcha.'}
-            </p>}
+      {/* 2 · Lo que viene después, en orden */}
+      <section className="job-card">
+        <h3>En cola · lo siguiente</h3>
+        <ol className="job-cola-lista">
+          {colaEsperaWorker && <li><span>{cola.activo.titulo} · {PASOS[cola.activo.fase] || 'Resúmenes'}</span><span className="job-pill idle">Siguiente</span></li>}
+          {cola.esperando.map((t, i) => <li key={i}><span>{t}</span><span className="job-num">#{i + 1 + (colaEsperaWorker ? 1 : 0)}</span></li>)}
+          {cola.n_esperando > cola.esperando.length && <li><span className="job-nota">… y {cola.n_esperando - cola.esperando.length} libros más</span></li>}
+          {trabajos.filter(t => t.estado === 'en cola').map(t => <li key={t.id}><span>{t.nombre}</span><Estado estado={t.estado} /></li>)}
+        </ol>
+        {!colaEsperaWorker && cola.n_esperando === 0 && !trabajos.some(t => t.estado === 'en cola') && <p className="job-nota">No hay nada esperando turno.</p>}
         {cola.pausada && <p className="job-wait">La cola está pausada.</p>}
 
-        <h4 className="job-sub">Progreso</h4>
+        <h4 className="job-sub">Formato nuevo de los resúmenes</h4>
+        <details className="job-detalles">
+          <summary>¿Qué está haciendo?</summary>
+          <p className="job-expl">
+            Añade el «Apunte» (un breve análisis de 2-3 frases al final) a los resúmenes de capítulo que todavía no lo tienen. Trabaja
+            <strong> libro a libro</strong>: lee el resumen que ya existe, escribe el apunte y lo añade; no vuelve a resumir el capítulo. Los libros
+            siguen analizados y, si la IA se queda sin cuota, la cola espera y sigue sola.
+          </p>
+        </details>
         <Barra hecho={resumenes.nuevos} total={resumenes.total} etiqueta="Capítulos con «Apunte» al final" />
         {base && <p className="job-nota">{resumenes.nuevos - base.n > 0
           ? `+${resumenes.nuevos - base.n} capítulos desde que abriste esta pantalla (hace ${Math.max(1, Math.round((Date.now() - base.t) / 60000))} min)`
           : 'Aún no se ha añadido ninguno desde que abriste esta pantalla.'}</p>}
-
-        <h4 className="job-sub">Por hacer</h4>
         {resumenes.viejos === 0
           ? <p className="job-ok">✓ Todos los resúmenes están en el formato nuevo.</p>
           : <>
-              <p className="job-nota">Quedan <strong>{resumenes.viejos}</strong> capítulos en <strong>{resumenes.por_libro.length}</strong> libros{cola.n_esperando > 0 ? ` (${cola.n_esperando} libros esperando turno en la cola)` : ''}:</p>
+              <p className="job-nota">Quedan <strong>{resumenes.viejos}</strong> capítulos en <strong>{resumenes.por_libro.length}</strong> libros:</p>
               <ul className="job-lista">
                 {resumenes.por_libro.map(l => (
                   <li key={l.titulo} className={cola.activo && cola.activo.titulo && cola.activo.titulo.startsWith(l.titulo) ? 'activo' : ''}>
@@ -119,6 +139,7 @@ export default function JobsPanel() {
                 ))}
               </ul>
             </>}
+        <button className="premium-btn secondary" style={{ justifyContent: 'center', marginTop: '0.6rem' }} onClick={relanzar}>Relanzar la cola ahora</button>
       </section>
 
       <section className="job-card">
