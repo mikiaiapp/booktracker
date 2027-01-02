@@ -717,3 +717,19 @@
   .author-item-name { font-size: 14px; white-space: normal; text-align: center; line-height: 1.2; }
   .author-item-count { font-size: 12px; }
 }
+
+/* Botón de volver de la ficha del autor: solo en móvil */
+.author-back-btn { display: none; }
+@media (max-width: 700px) {
+  /* Con un autor abierto, su ficha ocupa toda la pantalla: se oculta la cabecera y la lista de autores */
+  .authors-page.con-detalle .page-header,
+  .authors-page.con-detalle .authors-list { display: none !important; }
+  .author-back-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: none; border: none; cursor: pointer;
+    font-size: 14px; font-weight: 500; color: var(--gold, #c9a96e);
+    padding: 0 0 0.75rem; margin: 0;
+  }
+  .authors-page.con-detalle { padding-top: 1rem; }
+  .authors-page.con-detalle .author-detail { border: none; padding: 0.25rem 0 1.5rem; background: transparent; }
+}

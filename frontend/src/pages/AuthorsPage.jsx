@@ -3,7 +3,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import toast from 'react-hot-toast'
 import { authorsAPI, shellAPI, booksAPI, taskAPI, analysisAPI } from '../utils/api'
-import { BookOpen, User, ExternalLink, Plus } from 'lucide-react'
+import { BookOpen, User, ExternalLink, Plus, ArrowLeft } from 'lucide-react'
 import BookCover, { coverSrc } from '../components/BookCover'
 import './AuthorsPage.css'
 
@@ -457,7 +457,7 @@ export default function AuthorsPage() {
   )
 
   return (
-    <div className="authors-page">
+    <div className={`authors-page ${selected ? 'con-detalle' : ''}`}>
       <div className="page-header">
         <div>
           <h1>Autores</h1>
@@ -573,6 +573,10 @@ export default function AuthorsPage() {
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
           >
+            {/* Móvil: la ficha del autor ocupa toda la pantalla y se vuelve a la lista con este botón */}
+            <button className="author-back-btn" onClick={() => setSelected(null)}>
+              <ArrowLeft size={16} /> Autores
+            </button>
             <div className="author-detail-header">
               <div className="author-avatar-lg" style={selected.photo ? { backgroundImage: `url(${selected.photo})`, backgroundSize: 'cover', backgroundPosition: 'center top', color: 'transparent' } : undefined}>
                 {selected.name[0].toUpperCase()}
