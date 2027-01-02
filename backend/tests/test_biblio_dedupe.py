@@ -137,3 +137,28 @@ class TituloDeBusqueda(unittest.TestCase):
         self.assertEqual(search_title("EL AÑO DEL CERDO."), "EL AÑO DEL CERDO")
         self.assertEqual(search_title("ELENA BLANCO. EL ORIGEN ELENA BLANCO. THE BEGINNING"), "ELENA BLANCO. EL ORIGEN")
         self.assertEqual(search_title("La novia gitana"), "La novia gitana")
+
+
+class ArchivosConDRM(unittest.TestCase):
+    def _epub(self, extra):
+        import zipfile, tempfile, os
+        d = tempfile.mkdtemp(); p = os.path.join(d, "t.epub")
+        with zipfile.ZipFile(p, "w") as z:
+            z.writestr("mimetype", "application/epub+zip")
+            for n, c in extra.items():
+                z.writestr(n, c)
+        return p
+
+    def test_detecta_drm_y_no_confunde_con_fuentes(self):
+        from app.services.book_parser import detect_drm
+        cap = '<encryption xmlns:enc="x"><enc:EncryptedData><enc:CipherData><enc:CipherReference URI="OEBPS/ch1.xhtml"/></enc:CipherData></enc:EncryptedData></encryption>'
+        fuente = '<encryption xmlns:enc="x"><enc:EncryptedData><enc:CipherData><enc:CipherReference URI="fonts/a.otf"/></enc:CipherData></enc:EncryptedData></encryption>'
+        self.assertIsNotNone(detect_drm(self._epub({"META-INF/encryption.xml": cap}), "epub"))
+        self.assertIsNotNone(detect_drm(self._epub({"META-INF/rights.xml": "<rights/>"}), "epub"))
+        self.assertIsNone(detect_drm(self._epub({"META-INF/encryption.xml": fuente}), "epub"))
+        self.assertIsNone(detect_drm(self._epub({}), "epub"))
+
+    def test_texto_ilegible(self):
+        from app.services.book_parser import texto_ilegible
+        self.assertIsNotNone(texto_ilegible([{"text": "«¬∑Ø" * 400}]))
+        self.assertIsNone(texto_ilegible([{"text": "Había una vez un libro muy bonito que se leía sin problemas. " * 30}]))

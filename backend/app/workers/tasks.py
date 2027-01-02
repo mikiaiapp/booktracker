@@ -348,10 +348,17 @@ def process_book_phase2(self, user_id: str, book_id: str, chain: bool = True, fo
 
                 update_progress(user_id, book_id, "phase2", 5, "F2: Detectando partes y capítulos...",
                                 detail="Leyendo el índice del libro y extrayendo el texto de cada capítulo…")
+                from app.services.book_parser import detect_drm, texto_ilegible
+                drm = detect_drm(book.file_path, book.file_type)
+                if drm:
+                    raise AIError(drm)
                 struct = await parse_book_structure(book.file_path, book.file_type)
                 chapters = struct.get("chapters", [])
                 if not chapters:
                     raise AIError("No se detectó ningún capítulo en el archivo")
+                ilegible = texto_ilegible(chapters)
+                if ilegible:
+                    raise AIError(ilegible)
                 await db.execute(delete(Chapter).where(Chapter.book_id == book_id))
                 for i, chap in enumerate(chapters):
                     db.add(Chapter(book_id=book_id, title=chap["title"][:250], order=i,

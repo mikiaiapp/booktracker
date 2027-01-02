@@ -30,6 +30,45 @@ async def parse_book_structure(file_path: str, file_type: str) -> dict:
 
 MAX_CHAPTER_CHARS = 150000
 
+DRM_MSG = ("El archivo tiene DRM (protección de copia) y no se puede leer. Sube una copia sin DRM: "
+           "el análisis no puede abrir el contenido cifrado y no se gasta cuota de IA intentándolo.")
+ILEGIBLE_MSG = ("El texto del archivo es ilegible (letras corruptas o cifradas; suele ser DRM o una mala conversión). "
+                "Sube otra copia del libro.")
+
+
+def detect_drm(file_path: str, file_type: str):
+    """Mensaje si el archivo está protegido con DRM (EPUB cifrado de Adobe/Kobo…, PDF con contraseña); None si se puede leer."""
+    try:
+        if file_type == "epub":
+            import zipfile
+            with zipfile.ZipFile(file_path) as z:
+                names = set(z.namelist())
+                if "META-INF/rights.xml" in names:
+                    return DRM_MSG
+                if "META-INF/encryption.xml" in names:
+                    xml = z.read("META-INF/encryption.xml").decode("utf8", "ignore")
+                    # La ofuscación de fuentes (IDPF/Adobe) NO es DRM; cifrar capítulos o imágenes sí
+                    for uri in re.findall(r'<(?:\w+:)?CipherReference[^>]*URI="([^"]+)"', xml):
+                        if re.search(r"\.(x?html?|xml|css|jpe?g|png|gif)$", uri, re.I):
+                            return DRM_MSG
+        elif file_type == "pdf":
+            doc = fitz.open(file_path)
+            if doc.needs_pass:
+                return DRM_MSG
+    except Exception:
+        return None
+    return None
+
+
+def texto_ilegible(chapters: list):
+    """Mensaje si el texto extraído no parece texto (muy pocas letras): DRM no detectado o codificación rota."""
+    muestra = [c.get("text", "") for c in chapters if len(c.get("text", "")) > 500][:8]
+    if not muestra:
+        return None
+    letras = sum(ch.isalpha() or ch.isspace() for t in muestra for ch in t[:3000])
+    total = sum(len(t[:3000]) for t in muestra)
+    return ILEGIBLE_MSG if total and letras / total < 0.7 else None
+
 JUNK_TITLE = re.compile(
     r"^\s*(portada|cubierta|cover|sinopsis|cr[eé]ditos|copyright|legal|agradecimientos?|acknowledg|dedicatoria|"
     r"sobre el autor|about the author|del mismo autor|otros t[ií]tulos|[ií]ndice|contenido|table of contents|"
