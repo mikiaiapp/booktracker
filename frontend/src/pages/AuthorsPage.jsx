@@ -585,38 +585,6 @@ export default function AuthorsPage() {
             {authors.length} {authors.length === 1 ? 'autor' : 'autores'} en tu biblioteca
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-          <button
-            className="merge-mode-btn"
-            onClick={handleDedupAll}
-            disabled={deduping}
-            style={{ borderColor: '#e74c3c', color: '#e74c3c' }}
-            title="Eliminar libros duplicados y unificar autores similares en toda la biblioteca"
-          >
-            {deduping ? '⏳ Limpiando…' : '🗑 Limpiar duplicados'}
-          </button>
-          {mergeMode ? (
-            <>
-              <span style={{ fontSize: '0.85rem', color: 'var(--mist)' }}>
-                {mergeSelected.length === 0 ? 'Selecciona dos autores' :
-                 mergeSelected.length === 1 ? 'Selecciona un segundo autor' :
-                 `${mergeSelected[0].name} + ${mergeSelected[1].name}`}
-              </span>
-              <button
-                className="merge-confirm-btn"
-                onClick={handleMergeClick}
-                disabled={mergeSelected.length !== 2 || merging}
-              >
-                🔀 Fusionar
-              </button>
-              <button className="merge-cancel-btn" onClick={cancelMerge}>Cancelar</button>
-            </>
-          ) : (
-            <button className="merge-mode-btn" onClick={() => setMergeMode(true)}>
-              🔀 Fusionar autores
-            </button>
-          )}
-        </div>
       </div>
 
       {/* Diálogo: elegir cuál es el nombre canónico */}

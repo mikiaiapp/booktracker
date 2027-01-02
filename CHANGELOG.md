@@ -30,6 +30,9 @@
 ### 🔒 Archivos con DRM o texto ilegible
 - Al detectar la estructura, el análisis **comprueba si el archivo tiene DRM** (EPUB con `rights.xml` o capítulos/imágenes cifrados; PDF con contraseña) **o si el texto extraído es ilegible** (menos del 70 % de letras), y se detiene con un mensaje claro («Sube una copia sin DRM») en lugar de resumir basura y gastar cuota de IA. La ofuscación de fuentes del EPUB no cuenta como DRM. No se intenta quitar ninguna protección.
 
+### 🧹 Autores sin botones de mantenimiento
+- Se quitan de la cabecera de Autores los botones **«Limpiar duplicados»** y **«Fusionar autores»** (los duplicados y las traducciones los resuelve ahora «Noche de trabajo: arreglar autores»). El código de fusión sigue en el servidor por si hace falta.
+
 ### 👤 Ficha del autor con cabecera fija (móvil)
 - Arriba de la ficha queda fija una **cabecera con «‹ Autores» y el nombre del autor** mientras se desplaza por su biografía y sus libros, para volver atrás en cualquier momento.
 
