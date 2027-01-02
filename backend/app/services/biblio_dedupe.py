@@ -33,6 +33,10 @@ def _sin_tildes(s: str) -> str:
 def title_key(title: str) -> str:
     """Clave de comparación de un título: misma obra en distintas ediciones ⇒ misma clave."""
     t = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", title or "")
+    t = re.sub(r"\bt\s*/\s*d\b", " ", t, flags=re.I)                                   # «T/D» (tapa dura)
+    m = re.match(r"^(.*?),\s*(el|la|los|las|un|una|the|le|les|il|l'|der|die|das)\s*$", t.strip(), re.I)   # «Laberinto de los espíritus, El»
+    if m:
+        t = f"{m.group(2)} {m.group(1)}"
     t = t.split(" / ")[0]
     t = re.sub(r"\s[-–—]\s.*$", "", t)                      # «Título - edición…»
     t = _EDICION.sub("", t)
@@ -92,16 +96,34 @@ def _merge(base: dict, other: dict) -> dict:
     return base
 
 
-def dedupe(entries: list) -> list:
-    """Nivel 1: une por clave de título y por ISBN compartido. Conserva el orden de aparición."""
+_NO_ES_OBRA = re.compile(
+    r"antolog|\blos mejores (cuentos|relatos)|\bobras? (completas|escogidas|selectas)|\b(cuentos|relatos) (completos|escogidos|selectos)|"
+    r"maestros de la prosa|novelistas imprescindibles|traducid[oa] y adaptad|\badaptad[oa]\b|edici[oó]n (adaptada|escolar|bilingüe)|"
+    r"\b(en )?c[oó]mic\b|graphic novel|audio ?(libro|book)|study guide|gu[ií]a de (estudio|lectura)|cuaderno de|"
+    r"^(resumen|summary|an[aá]lisis|analysis|gu[ií]a|guide) (de|of)\b|\bcolecci[oó]n (de )?(cuentos|relatos)\b|\bbox(ed)? ?set\b|\bcomplete works\b|\bbooks? collection\b|\bcollection set\b|\bseries \d+ books\b|\bestoig\b|\bestuche\b|\s\+\s|\btrilog|\btetralog",
+    re.IGNORECASE,
+)
+
+
+def no_es_obra(title: str, author: str = None) -> bool:
+    """Antologías, adaptaciones, guías, homenajes… que figuran bajo el nombre del autor pero no son obras suyas."""
+    t = title or ""
+    if _NO_ES_OBRA.search(_sin_tildes(t)) or _NO_ES_OBRA.search(t):
+        return True
+    a = _sin_tildes((author or "").lower()).strip()
+    return len(a) >= 6 and a in _sin_tildes(t.lower())      # «… - Bram Stoker», «Los mejores cuentos de Bram Stoker»
+
+
+def dedupe(entries: list, author: str = None) -> list:
+    """Nivel 1: une por clave de título y por ISBN compartido; descarta lo que no es una obra. Conserva el orden de aparición."""
     out: list = []
     by_key: dict = {}
     by_isbn: dict = {}
     for e in entries:
         e = dict(e)
         key = title_key(e.get("title", ""))
-        if not key or len(e.get("title", "")) > MAX_TITULO:   # vacío o una frase explicativa colada como título
-            continue
+        if not key or len(e.get("title", "")) > MAX_TITULO or no_es_obra(e.get("title", ""), author):
+            continue   # vacío, una frase colada como título, o una antología/adaptación/guía
         hit = by_key.get(key)
         if hit is None:
             for i in isbns_of(e):
@@ -211,7 +233,7 @@ async def reconcile(entries: list, library_titles: list, author: str, call_ai, a
     obra equivalente en la bibliografía no se añaden a ella.
     """
     lib = [{"title": t, "_libonly": True} for t in (library_titles or []) if t and t.strip()]
-    todo = dedupe(list(entries) + lib)
+    todo = dedupe(list(entries) + lib, author)
     # Sin IA: títulos casi idénticos a uno de la biblioteca (p. ej. «La núvia gitana» / «La novia gitana»)
     libs = [e for e in todo if e.get("_libonly")]
     ids_lib = {id(e) for e in libs}

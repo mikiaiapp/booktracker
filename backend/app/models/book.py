@@ -18,6 +18,8 @@ class Book(BookBase):
     cover_url = Column(String, nullable=True)
     cover_local = Column(String, nullable=True)
     synopsis = Column(Text, nullable=True)
+    author_years = Column(String, nullable=True)   # «1797-1851» (nacimiento-muerte, de Wikipedia); solo el año si vive
+    author_photo = Column(String, nullable=True)   # foto del autor (Wikipedia); '' = buscada y sin resultado
     author_bio = Column(Text, nullable=True)
     author_bibliography = Column(JSON, nullable=True)  # list of other books
     genre = Column(String, nullable=True)

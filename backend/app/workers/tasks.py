@@ -793,6 +793,16 @@ def process_book_phase7(self, user_id: str, book_id: str, force_bio: bool = Fals
                 for b in same:
                     if bio and not b.author_bio:
                         b.author_bio = bio
+                try:
+                    from app.services.book_identifier import find_author_info
+                    if not any(b.author_photo for b in same):
+                        info = await find_author_info(book.author)
+                        for b in same:
+                            b.author_photo = info.get("photo", "")
+                            if info.get("years"):
+                                b.author_years = info["years"]
+                except Exception as e:
+                    print(f"[WORKER] Foto de {book.author}: {e}")
                 await db.commit()
 
                 update_progress(user_id, book_id, "phase7", 50,
@@ -938,7 +948,7 @@ def fill_years_task(user_id: str):
     bibliografías de los autores; y limpia las bibliografías sin unificar. Tolerante y lenta a propósito (las fuentes limitan).
     """
     async def _fy():
-        from app.services.book_identifier import enrich_work, download_cover, edition_info
+        from app.services.book_identifier import enrich_work, download_cover, edition_info, find_author_info, cover_by_isbn
         from app.workers.queue_manager import _r
         async for db in get_user_db(user_id):
             books = (await db.execute(select(Book))).scalars().all()
@@ -956,7 +966,26 @@ def fill_years_task(user_id: str):
                     await asyncio.sleep(2)
                 return cache[k]
 
-            # 1) Libros y fichas: año, carátula y sinopsis que falten (se reintenta como mucho cada 3 días por libro)
+            # 0) Foto de cada autor (Wikipedia): una búsqueda por autor, reintento a los 30 días si no había
+            fotografiados = set()
+            for b in books:
+                a = (b.author or "").strip()
+                if not a or a.lower() in fotografiados or (b.author_photo and b.author_years) or (b.author_photo == "" and b.author_years):
+                    continue
+                fotografiados.add(a.lower())
+                if b.author_photo == "" and r.get(f"btq:{user_id}:foto:{a.lower()}"):
+                    continue
+                info = await find_author_info(a)
+                r.set(f"btq:{user_id}:foto:{a.lower()}", "1", ex=30 * 86400)
+                for x in books:
+                    if (x.author or "").strip().lower() == a.lower():
+                        x.author_photo = info.get("photo", "")
+                        if info.get("years"):
+                            x.author_years = info["years"]
+                await db.commit()
+                await asyncio.sleep(1)
+
+            # 1) Libros y fichas: año, carátula y sinopsis que falten (se reintenta como mucho cada día por libro)
             for b in books:
                 if getattr(b, "shared_by_user_id", None) is not None:
                     continue
@@ -966,8 +995,12 @@ def fill_years_task(user_id: str):
                 tried = f"btq:{user_id}:enr:{b.id}"
                 if r.get(tried):
                     continue
-                r.set(tried, "1", ex=3 * 86400)
+                r.set(tried, "1", ex=86400)
                 d = await work(b.title, b.author, b.isbn)
+                if falta_portada and not d.get("cover_url") and b.isbn:
+                    cu = await cover_by_isbn(b.isbn)        # carátula por ISBN antes de rendirse
+                    if cu:
+                        d = {**d, "cover_url": cu}
                 cambiado = False
                 if d.get("year") and not b.year:
                     b.year, cambiado = d["year"], True
@@ -1013,7 +1046,7 @@ def fill_years_task(user_id: str):
                         cambiado = True
                     if (isinstance(e, dict) and e.get("title") and not e.get("foreign")
                             and not (e.get("year") and e.get("cover_url") and e.get("synopsis"))
-                            and intentos < 25 and not r.get(f"btq:{user_id}:enrb:{(b.author or '').lower()}|{e['title'].lower()}")):
+                            and intentos < 60 and not r.get(f"btq:{user_id}:enrb:{(b.author or '').lower()}|{e['title'].lower()}")):
                         r.set(f"btq:{user_id}:enrb:{(b.author or '').lower()}|{e['title'].lower()}", "1", ex=7 * 86400)
                         intentos += 1
                         d = await work(e["title"], b.author, e.get("isbn"))

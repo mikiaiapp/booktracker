@@ -13,6 +13,13 @@
 ### 🔈 Qué libro suena
 - **Altavoz intermitente sobre la portada** del libro que está sonando (lecturas o podcast) en la biblioteca, incluso si estás en otra pantalla (`utils/nowPlaying.js`, `utils/audioHost.js`).
 
+### 👤 Autores: foto, sin ediciones repetidas y sin obras que no son suyas
+- **Foto del autor** (Wikipedia) junto a la biografía y como avatar en la lista; los **años de vida** se guardan para saber si una «obra» es una edición moderna.
+- **El mismo libro en varios idiomas se une**: títulos con el artículo al final («Laberinto de los espíritus, El»), «T/D», catalán/italiano/español parecidos, y un título con su traducción detrás; las ediciones en otro idioma se reconocen también por el **grupo del ISBN** (978-88 italiano, 978-2 francés…). Los packs, estuches y antologías («4 Books Collection Set», «L'Ombra del vent + El Joc de l'Àngel») no cuentan como obras.
+- **Ediciones modernas y antologías** de un autor fallecido (año de la edición muy posterior a su muerte: p. ej. Mary Shelley con libros de 2019-2021) van a un desplegable aparte, con las ediciones en otros idiomas. Al buscar en Google Books, solo se aceptan libros donde el autor es el primero de, como mucho, dos autores.
+- Se quita el recuadro vacío «Selecciona un autor…».
+- **Carátulas que faltan** (137 fichas sin portada, 118 con ISBN): la pasada de completado busca la portada por ISBN (Open Library, Apple Books) antes que por título, sin tope en las fichas, y se lanza también al abrir Autores (como mucho una pasada por hora).
+
 ### 🔒 Archivos con DRM o texto ilegible
 - Al detectar la estructura, el análisis **comprueba si el archivo tiene DRM** (EPUB con `rights.xml` o capítulos/imágenes cifrados; PDF con contraseña) **o si el texto extraído es ilegible** (menos del 70 % de letras), y se detiene con un mensaje claro («Sube una copia sin DRM») en lugar de resumir basura y gastar cuota de IA. La ofuscación de fuentes del EPUB no cuenta como DRM. No se intenta quitar ninguna protección.
 

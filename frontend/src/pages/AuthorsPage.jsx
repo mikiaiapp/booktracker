@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import toast from 'react-hot-toast'
-import { authorsAPI, shellAPI, booksAPI, taskAPI } from '../utils/api'
+import { authorsAPI, shellAPI, booksAPI, taskAPI, analysisAPI } from '../utils/api'
 import { BookOpen, User, ExternalLink, Plus } from 'lucide-react'
 import BookCover, { coverSrc } from '../components/BookCover'
 import './AuthorsPage.css'
@@ -34,6 +34,9 @@ export default function AuthorsPage() {
       setLoading(false)
     }
   }, [])  // sin dependencias — usa selectedRef
+
+  // Completa en segundo plano fotos, carátulas, sinopsis y años que falten (el servidor limita a una pasada por hora)
+  useEffect(() => { analysisAPI.fillYears().catch(() => {}) }, [])
 
   useEffect(() => {
     authorsAPI.list().then(r => {
@@ -201,6 +204,8 @@ export default function AuthorsPage() {
     let s = t.toLowerCase().trim()
     s = s.split(' / ')[0].replace(/\s[-–—]\s.*$/, '')
     s = s.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+    s = s.replace(/\bt\s*\/\s*d\b/g, ' ')                                                    // «T/D» (tapa dura)
+    s = s.replace(/^(.*?),\s*(el|la|los|las|un|una|the|le|les|il|l'|der|die|das)\s*$/, '$2 $1')  // «Laberinto de los espíritus, El»
     s = s.replace(/\b(nueva|nuevo|segunda|tercera|primera|edici[oó]n|ilustrad[ao]|bolsillo|especial|aniversario|revisad[ao]|ampliad[ao]|definitiv[ao]|edition|pocket)\b.*$/i, '')
     s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     s = s.replace(/[^a-z0-9 ]+/g, ' ')
@@ -273,18 +278,62 @@ export default function AuthorsPage() {
     return out
   }
 
-  // Bibliografía sin duplicados (también la ya guardada antes): una entrada por obra
-  const uniqueBiblio = (list) => {
+  // Antologías, adaptaciones, guías, homenajes… que figuran bajo el nombre del autor pero no son obras suyas
+  const NO_ES_OBRA = /antolog|\blos mejores (cuentos|relatos)|\bobras? (completas|escogidas|selectas)|\b(cuentos|relatos) (completos|escogidos|selectos)|maestros de la prosa|novelistas imprescindibles|traducid[oa] y adaptad|\badaptad[oa]\b|edici[oó]n (adaptada|escolar|biling[uü]e)|\b(en )?c[oó]mic\b|graphic novel|audio ?(libro|book)|study guide|gu[ií]a de (estudio|lectura)|cuaderno de|^(resumen|summary|an[aá]lisis|analysis|gu[ií]a|guide) (de|of)\b|\bbox ?set\b|\bcomplete works\b/i
+  const noEsObra = (title, authorName) => {
+    const t = title || ''
+    if (NO_ES_OBRA.test(t) || NO_ES_OBRA.test(t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''))) return true
+    const a = (authorName || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+    return a.length >= 6 && t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(a)
+  }
+
+  // Idioma de una edición por el grupo del ISBN (978-88 = italiano, 978-2 = francés…). «es» = español (no se considera extranjera);
+  // undefined = no se sabe. Sirve para separar las ediciones en otros idiomas aunque aún no se haya consultado su idioma real.
+  const ISBN_ES = ['84', '950', '956', '958', '968', '970', '980', '987', '607', '612', '9972', '9974', '9977', '9978']
+  const ISBN_IDIOMA = { '0': 'inglés', '1': 'inglés', '2': 'francés', '3': 'alemán', '4': 'japonés', '5': 'ruso', '7': 'chino', '80': 'checo', '82': 'noruego', '83': 'polaco', '85': 'portugués', '86': 'serbio', '87': 'danés', '88': 'italiano', '89': 'coreano', '90': 'neerlandés', '91': 'sueco', '94': 'neerlandés', '951': 'finés', '952': 'finés', '953': 'croata', '954': 'búlgaro', '957': 'chino', '960': 'griego', '961': 'esloveno', '963': 'húngaro', '964': 'persa', '965': 'hebreo', '966': 'ucraniano', '972': 'portugués', '973': 'rumano', '974': 'tailandés', '975': 'turco', '986': 'chino', '989': 'portugués', '604': 'vietnamita', '605': 'turco', '606': 'rumano' }
+  const isbnIdioma = (isbn) => {
+    const d = isbn13(isbn)
+    if (!d) return undefined
+    let g = ''
+    if (d.startsWith('978')) g = d.slice(3)
+    else if (d.startsWith('9791')) return d[4] === '0' ? 'francés' : d[4] === '1' ? 'coreano' : d[4] === '2' ? 'italiano' : undefined
+    else if (d.startsWith('9798')) return 'inglés'
+    else return undefined
+    for (const len of [4, 3, 2, 1]) {
+      const p = g.slice(0, len)
+      if (ISBN_ES.includes(p)) return 'es'
+      if (ISBN_IDIOMA[p]) return ISBN_IDIOMA[p]
+    }
+    return undefined
+  }
+
+  // Bibliografía sin duplicados (también la ya guardada antes): una entrada por obra. Une por título, por ISBN y por parecido de
+  // título (misma obra en catalán/italiano/español o con subtítulo), sin unir nunca volúmenes con números distintos.
+  const uniqueBiblio = (list, authorName) => {
     const out = []
     const byKey = new Map()
     const byIsbn = new Map()
+    const mismosNumeros = (a, b) => (a.match(/\d+/g) || []).join(',') === (b.match(/\d+/g) || []).join(',')
+    const parecido = (k) => {
+      if (k.length < 10) return null
+      for (const [k2, it] of byKey) {
+        if (k2.length < 10 || !mismosNumeros(k, k2)) continue
+        const corto = k.length <= k2.length ? k : k2
+        const largo = k.length <= k2.length ? k2 : k
+        if (editDist(k, k2) <= 0.15) return it
+        // «juego del angel» dentro de «juego del angel the angel s game»: título más largo = el corto + una traducción/subtítulo
+        if (corto.split(' ').length >= 3 && largo.startsWith(corto + ' ') && largo.split(' ').length - corto.split(' ').length <= 5) return it
+      }
+      return null
+    }
     for (const raw of list || []) {
       const item = typeof raw === 'string' ? { title: raw } : raw
-      if (!item?.title || !item.title.trim() || item.title.length > 110) continue   // vacío o una frase explicativa colada como título
+      if (!item?.title || !item.title.trim() || item.title.length > 110 || noEsObra(item.title, authorName)) continue   // vacío, una frase, o una antología/guía
       const keys = itemTitles(item).map(normTitle).filter(Boolean)
       const isbns = itemIsbns(item)
-      const hit = keys.map(k => byKey.get(k)).find(Boolean) || isbns.map(i => byIsbn.get(i)).find(Boolean)
+      const hit = keys.map(k => byKey.get(k)).find(Boolean) || isbns.map(i => byIsbn.get(i)).find(Boolean) || (keys[0] ? parecido(keys[0]) : null)
       if (hit) {
+        hit.foreign = Boolean(hit.foreign && (item.foreign ?? (isbnIdioma(item.isbn) && isbnIdioma(item.isbn) !== 'es')))
         if (!hit.cover_url && item.cover_url) hit.cover_url = item.cover_url
         if (item.year && (!hit.year || item.year < hit.year)) hit.year = item.year
         keys.forEach(k => byKey.set(k, hit))
@@ -294,6 +343,9 @@ export default function AuthorsPage() {
         continue
       }
       const copy = { ...item }
+      // Edición en otro idioma: lo dice el servidor (idioma real) o, si aún no, el grupo del ISBN
+      const idi = isbnIdioma(copy.isbn)
+      if (copy.foreign === undefined && idi && idi !== 'es') { copy.foreign = true; copy.edlang = copy.edlang || idi }
       out.push(copy)
       keys.forEach(k => byKey.set(k, copy))
       isbns.forEach(i => byIsbn.set(i, copy))
@@ -426,20 +478,20 @@ export default function AuthorsPage() {
                 transition={{ delay: i * 0.05 }}
                 onClick={() => mergeMode ? toggleMergeSelect(author) : handleSelectAuthor(author)}
               >
-                <div className="author-avatar-sm">
+                <div className="author-avatar-sm" style={author.photo ? { backgroundImage: `url(${author.photo})`, backgroundSize: 'cover', backgroundPosition: 'center top', color: 'transparent' } : undefined}>
                   {author.name[0].toUpperCase()}
                 </div>
                 <div className="author-item-info">
                   <span className="author-item-name">{author.name}</span>
                   <span className="author-item-count">
                     {(() => {
-                      const booksInApp = author.books.length
-                      const booksInBiblio = (author.bibliography || []).filter(item => {
-                        const title = typeof item === 'string' ? item : item.title
-                        if (!title || title.trim() === '') return false
-                        return !isAlreadyInApp(item, author.books)
-                      }).length
-                      const total = booksInApp + booksInBiblio
+                      // Obras distintas del autor: las de tu biblioteca (sin repetir) y las de su bibliografía que no tienes,
+                      // sin ediciones en otros idiomas ni antologías
+                      const propios = uniqueBooks(author.books)
+                      const muerteA = parseInt(((author.years || '').split('-')[1]) || '') || null
+                      const booksInBiblio = uniqueBiblio(author.bibliography, author.name)
+                        .filter(item => !item.foreign && !(muerteA && item.year && item.year > muerteA + 2) && !isAlreadyInApp(item, propios)).length
+                      const total = propios.length + booksInBiblio
                       return `${total} ${total === 1 ? 'libro' : 'libros'}`
                     })()}
                   </span>
@@ -458,7 +510,7 @@ export default function AuthorsPage() {
             animate={{ opacity: 1, y: 0 }}
           >
             <div className="author-detail-header">
-              <div className="author-avatar-lg">
+              <div className="author-avatar-lg" style={selected.photo ? { backgroundImage: `url(${selected.photo})`, backgroundSize: 'cover', backgroundPosition: 'center top', color: 'transparent' } : undefined}>
                 {selected.name[0].toUpperCase()}
               </div>
               <div style={{flex:1}}>
@@ -493,7 +545,10 @@ export default function AuthorsPage() {
             {selected.bio ? (
               <div className="author-section">
                 <h3>Biografía</h3>
-                <p>{selected.bio}</p>
+                <div className="author-bio-row">
+                  {selected.photo && <img className="author-photo" src={selected.photo} alt={selected.name} loading="lazy" referrerPolicy="no-referrer" onError={e => { e.currentTarget.style.display = 'none' }} />}
+                  <p>{selected.bio}</p>
+                </div>
               </div>
             ) : (
               <div className="author-section">
@@ -555,13 +610,17 @@ export default function AuthorsPage() {
                     title: b.title, year: b.year, isbn: b.isbn, cover_url: coverSrc(b) || b.cover_url,
                     synopsis: b.synopsis, libro: b,
                   }))
-                  const externas = uniqueBiblio(selected.bibliography).filter(i => !isAlreadyInApp(i, mine))
+                  const externas = uniqueBiblio(selected.bibliography, selected.name).filter(i => !isAlreadyInApp(i, mine))
                   const todasNo = uniqueBiblio([...fichas, ...externas]).map(it => {
                     const f = fichas.find(x => normTitle(x.title) === normTitle(it.title))
                     return f ? { ...it, libro: f.libro } : it
                   }).sort((a, b) => (b.year || 0) - (a.year || 0))
-                  const noAnalizados = todasNo.filter(i => !i.foreign)
-                  const extranjeras = todasNo.filter(i => i.foreign)
+                  // Ediciones modernas de un autor ya fallecido (año de la edición muy posterior a su muerte): reediciones,
+                  // antologías y compilaciones, no obras suyas de esa fecha
+                  const muerte = parseInt(((selected.years || '').split('-')[1]) || '') || null
+                  const marcadas = todasNo.map(i => (muerte && i.year && i.year > muerte + 2 && !i.libro) ? { ...i, moderna: true } : i)
+                  const noAnalizados = marcadas.filter(i => !i.foreign && !i.moderna)
+                  const extranjeras = marcadas.filter(i => i.foreign || i.moderna)
 
                   const tarjetaNo = (item, i) => {
                     const key = item.isbn || item.title
@@ -575,6 +634,7 @@ export default function AuthorsPage() {
                           <h4 className="ref-title">{item.title}</h4>
                           {item.year && <span className="ref-year">{item.year}</span>}
                           {item.foreign && <span className="status-pill fuera">Edición en {IDIOMAS[item.edlang] || item.edlang || 'otro idioma'}</span>}
+                          {!item.foreign && item.moderna && <span className="status-pill fuera">Edición moderna / antología</span>}
                           {item.synopsis && <p className="ref-synopsis">{item.synopsis}</p>}
                         </div>
                       </>
@@ -637,7 +697,7 @@ export default function AuthorsPage() {
                           <div className="refs-grid">{noAnalizados.map(tarjetaNo)}</div>
                           {extranjeras.length > 0 && (
                             <details style={{ marginTop: '1.25rem' }}>
-                              <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Ediciones en otros idiomas ({extranjeras.length})</summary>
+                              <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Ediciones en otros idiomas y ediciones modernas ({extranjeras.length})</summary>
                               <div className="refs-grid" style={{ marginTop: '0.75rem' }}>{extranjeras.map(tarjetaNo)}</div>
                             </details>
                           )}
@@ -649,12 +709,7 @@ export default function AuthorsPage() {
               </div>
             )}
           </motion.div>
-        ) : (
-          <div className="author-placeholder">
-            <User size={48} strokeWidth={1} />
-            <p>Selecciona un autor para ver su bibliografía</p>
-          </div>
-        )}
+        ) : null}
       </div>
     </div>
   )

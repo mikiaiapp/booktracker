@@ -162,3 +162,24 @@ class ArchivosConDRM(unittest.TestCase):
         from app.services.book_parser import texto_ilegible
         self.assertIsNotNone(texto_ilegible([{"text": "«¬∑Ø" * 400}]))
         self.assertIsNone(texto_ilegible([{"text": "Había una vez un libro muy bonito que se leía sin problemas. " * 30}]))
+
+
+class NoSonObras(unittest.TestCase):
+    def test_antologias_adaptaciones_y_homenajes(self):
+        for t in ["Maestros de la Prosa - Bram Stoker", "Los mejores cuentos de Bram Stoker", "Drácula (traducido y adaptado)",
+                  "Novelistas Imprescindibles - Bram Stoker", "Study guide: Dracula"]:
+            self.assertTrue(bd.no_es_obra(t, "Bram Stoker"), t)
+        for t in ["El invitado de Drácula", "La joya de las siete estrellas", "Eat That Frog"]:
+            self.assertFalse(bd.no_es_obra(t, "Bram Stoker"), t)
+        self.assertEqual(len(bd.dedupe([{"title": "Los mejores cuentos de Bram Stoker"}, {"title": "El entierro de las ratas"}], "Bram Stoker")), 1)
+
+    def test_packs_de_libros(self):
+        for t in ["Cemetery of Forgotten Series 4 Books Collection Set by Carlos Ruiz Zafon",
+                  "Cemetery of Forgotten Series 3 Books Collection Set by Carlos Ruiz Zafon"]:
+            self.assertTrue(bd.no_es_obra(t, "Carlos Ruiz Zafón"), t)
+
+
+class TituloConArticuloAlFinal(unittest.TestCase):
+    def test_articulo_invertido_y_tapa_dura(self):
+        self.assertEqual(bd.title_key("LABERINTO DE LOS ESPIRITUS, EL"), bd.title_key("El Laberinto de los Espíritus"))
+        self.assertEqual(bd.title_key("El prisionero del cielo T/D"), bd.title_key("El Prisionero del cielo"))

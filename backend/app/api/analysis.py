@@ -326,6 +326,9 @@ async def resummarize_all(
 async def fill_years(current_user: User = Depends(get_current_user)):
     """Busca en segundo plano el año de publicación de los libros y obras sin él."""
     from app.workers.tasks import fill_years_task
+    from app.workers.queue_manager import _r
+    if not _r().set(f"btq:{current_user.id}:fill_years", "1", nx=True, ex=3600):
+        return {"status": "reciente"}       # como mucho una pasada por hora
     t = fill_years_task.delay(current_user.id)
     return {"status": "processing", "task_id": t.id}
 
@@ -1568,7 +1571,7 @@ async def list_authors(
     result = await db.execute(
         select(Book.author, Book.author_bio, Book.author_bibliography,
                Book.id, Book.title, Book.cover_local, Book.cover_url, Book.year, Book.status,
-               Book.phase3_done, Book.isbn, Book.synopsis)
+               Book.phase3_done, Book.isbn, Book.synopsis, Book.author_photo, Book.author_years)
         .where(
             Book.author.isnot(None),
             Book.author.in_(select(analyzed_subq.c.author))
@@ -1584,12 +1587,16 @@ async def list_authors(
             continue
         if author not in authors:
             authors[author] = {
-                "name": author, "bio": None, "bibliography": [],
+                "name": author, "bio": None, "photo": None, "years": None, "bibliography": [],
                 "books": [], "_seen_isbns": set(), "_seen_titles": set(),
             }
 
         if not authors[author]["bio"] and row.author_bio:
             authors[author]["bio"] = row.author_bio
+        if not authors[author]["photo"] and row.author_photo:
+            authors[author]["photo"] = row.author_photo
+        if not authors[author]["years"] and row.author_years:
+            authors[author]["years"] = row.author_years
 
         if not authors[author]["bibliography"] and row.author_bibliography:
             raw_biblio = row.author_bibliography or []

@@ -693,6 +693,8 @@ async def get_author_bibliography(author_name: str, api_keys: dict = None, on_st
             return None
         if author_name.lower() not in " ".join(authors).lower():
             return None
+        if len(authors) > 2 or author_name.lower() not in authors[0].lower():
+            return None        # antología, o edición con prólogo/edición de otra persona: no es una obra suya
         if _is_pack_or_collection(title):
             return None
 
@@ -781,7 +783,7 @@ async def get_author_bibliography(author_name: str, api_keys: dict = None, on_st
             crudo.append(entry)
     crudo.extend(ol_entries)
     crudo.sort(key=_rank, reverse=True)
-    seen_norm = {title_key(e["title"]): e for e in dedupe(crudo)}
+    seen_norm = {title_key(e["title"]): e for e in dedupe(crudo, author_name)}
 
     print(f"Bibliografía '{author_name}': {len(seen_norm)} títulos únicos "
           f"(GB_es={len(gb_es_items)}, GB_all={len(gb_all_items)}, OL={len(ol_entries)})")
@@ -846,7 +848,7 @@ async def get_author_bibliography(author_name: str, api_keys: dict = None, on_st
     result.extend(dict(k) for k in known)
 
     # Unir traducciones y ediciones que se colaron (también en lo ya guardado de otros análisis)
-    result = dedupe(result)
+    result = dedupe(result, author_name)
     try:
         from app.services.ai_analyzer import _call_ai as _ai
         from app.services.biblio_dedupe import reconcile
@@ -1173,3 +1175,66 @@ async def edition_info(isbn: str) -> dict:
     if y:
         out["year"] = int(y.group(1))
     return out
+
+
+async def find_author_info(author_name: str) -> dict:
+    """Foto y años de vida del autor desde su página de Wikipedia (es y, si no, en). {} si no hay una página fiable."""
+    if not author_name or not author_name.strip():
+        return {}
+    claves = re.compile(r"escritor|escritora|novelista|autor|autora|poeta|periodista|ensayista|dramaturg|guionista|conferenciante|"
+                        r"writer|novelist|author|poet|journalist|essayist|playwright|speaker|screenwriter|businessman|entrepreneur|economist|"
+                        r"economista|empresari|deportista|athlete|compositor|músico|musician", re.I)
+    async with httpx.AsyncClient(timeout=15, follow_redirects=True, headers={"User-Agent": "BookTracker/2 (biblioteca personal)"}) as c:
+        for lang in ("es", "en"):
+            try:
+                r = await c.get(f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{quote(author_name.strip().replace(' ', '_'))}")
+                if r.status_code != 200:
+                    continue
+                d = r.json()
+                if d.get("type") == "disambiguation":
+                    continue
+                extract = d.get("extract", "")
+                if not claves.search(f"{d.get('description', '')} {extract[:300]}"):
+                    continue
+                out = {"photo": (d.get("thumbnail") or {}).get("source") or ""}
+                # Los años de vida suelen venir en la descripción corta: «escritora inglesa (1797-1851)»
+                yrs = []
+                for fuente in (d.get("description", ""), extract[:400]):
+                    m = re.search(r"\(([^)]*\b(?:1[4-9]\d\d|20\d\d)\b[^)]*)\)", fuente)
+                    yrs = re.findall(r"\b(1[4-9]\d\d|20\d\d)\b", m.group(1)) if m else []
+                    if yrs:
+                        break
+                if yrs:
+                    nac = int(yrs[0])
+                    mur = int(yrs[1]) if len(yrs) > 1 and int(yrs[1]) >= nac + 10 else None
+                    out["years"] = f"{nac}-{mur}" if mur else str(nac)
+                return out
+            except Exception as e:
+                print(f"[AUTOR] {author_name} ({lang}): {e}")
+    return {}
+
+
+async def find_author_photo(author_name: str) -> str:
+    """Solo la foto (compatibilidad)."""
+    return (await find_author_info(author_name)).get("photo", "")
+
+
+async def cover_by_isbn(isbn: str) -> str:
+    """Carátula por ISBN (Open Library y, si no, Apple Books). '' si no hay."""
+    code = re.sub(r"[^0-9Xx]", "", isbn or "")
+    if not code:
+        return ""
+    try:
+        async with httpx.AsyncClient(timeout=15, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0"}) as c:
+            u = f"https://covers.openlibrary.org/b/isbn/{code}-L.jpg?default=false"
+            r = await c.get(u)
+            if r.status_code == 200 and len(r.content) > 2500:
+                return u
+            r = await c.get("https://itunes.apple.com/lookup", params={"isbn": code, "country": "es"})
+            if r.status_code == 200:
+                for d in r.json().get("results", []):
+                    if d.get("artworkUrl100"):
+                        return re.sub(r"/\d+x\d+(bb)?\.", "/600x600bb.", d["artworkUrl100"])
+    except Exception as e:
+        print(f"[PORTADA] {code}: {e}")
+    return ""
