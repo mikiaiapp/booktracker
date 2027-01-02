@@ -79,8 +79,9 @@ INICIO_ANALITICO = re.compile(r"^\s*(en (este|el) cap[ií]tulo|el cap[ií]tulo|e
 def _necesita_estilo(c) -> bool:
     """Resumen con el formato antiguo: sin el «Apunte» final o que empieza con «En este capítulo…». Hay que rehacerlo."""
     s = c.summary or ""
-    return (len((c.raw_text or "").strip()) >= 200 and c.summary_status in ("done", "pending") and len(s) > 50
-            and ("Apunte:" not in s or bool(INICIO_ANALITICO.match(s))))
+    # Solo el «Apunte» final: empezar con «El capítulo explica…» es natural en un libro de no ficción y no se puede garantizar, así que
+    # no se usa como criterio (provocaba rehacer los mismos capítulos una y otra vez)
+    return len((c.raw_text or "").strip()) >= 200 and c.summary_status in ("done", "pending") and len(s) > 50 and "Apunte:" not in s
 
 
 def _chapter_settled(c) -> bool:
@@ -430,9 +431,11 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                 await db.commit()
 
                 if restyle:
-                    # Solo los capítulos con el formato antiguo; el libro sigue «analizado» mientras tanto y, si la IA falla, se
-                    # conserva el resumen que había
-                    pending = [c for c in chaps if _necesita_estilo(c)]
+                    # Solo los capítulos con el formato antiguo y que aún no se han intentado rehacer (una vez cada uno, aunque la IA
+                    # no añada el «Apunte»); el libro sigue «analizado» mientras tanto y, si la IA falla, se conserva el resumen
+                    from app.workers.queue_manager import _r as _rq
+                    ya_rehechos = _rq().smembers(f"btq:{user_id}:restyle_done") or set()
+                    pending = [c for c in chaps if _necesita_estilo(c) and str(c.id) not in ya_rehechos]
                 else:
                     pending = [c for c in chaps if not _chapter_settled(c)]
 
@@ -509,7 +512,8 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                 tasks_ = [asyncio.ensure_future(run_group(g)) for g in groups]
                 settled = total - len(pending)
                 update_progress(user_id, book_id, "phase3", int(settled / max(total, 1) * 100),
-                                f"F3: Resumiendo {len(pending)} capítulos ({len(groups)} llamadas, {AI_CONCURRENCY} a la vez)",
+                                (f"Formato nuevo: rehaciendo {len(pending)} resúmenes ({len(groups)} llamadas)" if restyle else
+                                 f"F3: Resumiendo {len(pending)} capítulos ({len(groups)} llamadas, {AI_CONCURRENCY} a la vez)"),
                                 model="Buscando IA...")
                 syn_tried = False
                 last_model = None
@@ -523,6 +527,8 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                             on_done(user_id, book_id)
                             return
                         for ch, res, model_used in await fut:
+                            if restyle and res:
+                                _rq().sadd(f"btq:{user_id}:restyle_done", str(ch.id))
                             if res:
                                 store(ch, res)
                                 last_model = model_used
@@ -540,7 +546,8 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                             settled += 1
                         await db.commit()
                         update_progress(user_id, book_id, "phase3", int(settled / max(total, 1) * 100),
-                                        f"F3: {settled} de {total} capítulos resumidos", model=last_model)
+                                        (f"Formato nuevo: {settled - (total - len(pending))} de {len(pending)} resúmenes rehechos" if restyle else
+                                         f"F3: {settled} de {total} capítulos resumidos"), model=last_model)
                         # Con unos cuantos resumidos ya se puede redactar la sinopsis: no esperar al final
                         if not syn_tried and sum(1 for c in chaps if c.summary_status == "done") >= min(8, total):
                             syn_tried = True

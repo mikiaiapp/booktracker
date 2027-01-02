@@ -30,6 +30,10 @@
 ### 🔒 Archivos con DRM o texto ilegible
 - Al detectar la estructura, el análisis **comprueba si el archivo tiene DRM** (EPUB con `rights.xml` o capítulos/imágenes cifrados; PDF con contraseña) **o si el texto extraído es ilegible** (menos del 70 % de letras), y se detiene con un mensaje claro («Sube una copia sin DRM») en lugar de resumir basura y gastar cuota de IA. La ofuscación de fuentes del EPUB no cuenta como DRM. No se intenta quitar ninguna protección.
 
+### 🔁 Rehacer resúmenes: sin repeticiones y con nombre claro
+- **Causa de la impresión de que «lo repite»:** la tarea que rehace los resúmenes al formato nuevo aparecía en la cola como un análisis normal («Estación 3 iniciada…», todas las bolas en verde) y además volvía a escoger capítulos que empezaban con «El capítulo explica…», algo natural que la IA no siempre evita.
+- Ahora **solo cuenta el «Apunte»** como criterio, **cada capítulo se rehace una sola vez** aunque la IA no lo añada (`btq:<uid>:restyle_done`), y en la cola sale como «*Libro* · rehacer resúmenes» con el mensaje «Formato nuevo: N de M resúmenes rehechos».
+
 ### 📱 Ajustes con desplegable
 - En el móvil los apartados de Ajustes (Cuenta y seguridad · Inteligencia artificial · Trabajos) son un **desplegable** (las pestañas no cabían y la tercera quedaba oculta); en pantalla grande siguen las pestañas.
 - Las migraciones únicas tras un despliegue (re-encolar el formato nuevo de los resúmenes, relanzar el arreglo de autores) se lanzan también **al abrir Ajustes → Trabajos**, no solo al abrir la biblioteca.

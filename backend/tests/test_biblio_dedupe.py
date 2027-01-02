@@ -214,7 +214,7 @@ class FormatoDelResumen(unittest.TestCase):
         base = dict(raw_text="x" * 500, summary_status="done")
         largo = "Elena entra en el piso y encuentra la nota. " * 3
         self.assertTrue(_necesita_estilo(N(summary=largo, **base)))                                  # sin Apunte
-        self.assertTrue(_necesita_estilo(N(summary="En este capítulo Elena entra. Apunte: algo. " + largo, **base)))   # empieza mal
+        self.assertFalse(_necesita_estilo(N(summary="En este capítulo Elena entra. Apunte: algo. " + largo, **base)))   # empezar así ya no se rehace
         self.assertFalse(_necesita_estilo(N(summary=largo + "\n\nApunte: pista importante.", **base)))
         self.assertFalse(_necesita_estilo(N(summary=largo, raw_text="corto", summary_status="done")))   # sin texto
         self.assertFalse(_necesita_estilo(N(summary=largo, raw_text="x" * 500, summary_status="skipped")))

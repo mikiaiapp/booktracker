@@ -370,7 +370,9 @@ def _launch(uid: str, book_id: str, phases: list, title: str = "", force: bool =
         res = fn()
         if hasattr(res, "id"):
             num = "".join(ch for ch in str(first) if ch.isdigit()) or str(first)
-            _set_info(uid, book_id, f"phase{num}", 5, f"Estación {num} iniciada…", title, task_id=res.id, model="")
+            _set_info(uid, book_id, f"phase{num}", 5,
+                      "Rehaciendo los resúmenes al formato nuevo (con «Apunte»)…" if str(first) == "3r" else f"Estación {num} iniciada…",
+                      title, task_id=res.id, model="")
 
 
 def _set_info(uid, book_id, phase, pct, msg, title="", task_id=None, model="", detail=""):

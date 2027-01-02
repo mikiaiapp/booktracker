@@ -266,12 +266,10 @@ async def _encolar_restyle(uid: str, db) -> int:
             Chapter.summary_status.in_(["done", "pending"]),
             F.length(F.coalesce(Chapter.raw_text, "")) >= 200,
             F.length(F.coalesce(Chapter.summary, "")) > 50,
-            OR(~Chapter.summary.like("%Apunte:%"),
-               F.lower(Chapter.summary).like("en este cap%"), F.lower(Chapter.summary).like("en el cap%"),
-               F.lower(Chapter.summary).like("el cap%"), F.lower(Chapter.summary).like("este cap%")),
+            ~Chapter.summary.like("%Apunte:%"),
         ))).scalar() or 0
         if viejos:
-            q_enqueue(uid, b.id, b.title, phases=["3r"], force=False)
+            q_enqueue(uid, b.id, f"{b.title} · rehacer resúmenes", phases=["3r"], force=False)
             n += 1
     return n
 
@@ -383,9 +381,7 @@ async def jobs_panel(
     propios = select(Book.id).where(Book.file_path.isnot(None), Book.file_path.notin_(["", "none", "null"]), Book.shared_by_user_id.is_(None))
     total = (await db.execute(select(F.count(Chapter.id)).where(Chapter.book_id.in_(propios), *base))).scalar() or 0
     nuevos = (await db.execute(select(F.count(Chapter.id)).where(
-        Chapter.book_id.in_(propios), *base, Chapter.summary.like("%Apunte:%"),
-        ~F.lower(Chapter.summary).like("en este cap%"), ~F.lower(Chapter.summary).like("en el cap%"),
-        ~F.lower(Chapter.summary).like("el cap%"), ~F.lower(Chapter.summary).like("este cap%")))).scalar() or 0
+        Chapter.book_id.in_(propios), *base, Chapter.summary.like("%Apunte:%")))).scalar() or 0
     resumenes = {"total": total, "nuevos": nuevos, "viejos": total - nuevos}
 
     # Autores
