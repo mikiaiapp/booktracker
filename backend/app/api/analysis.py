@@ -423,6 +423,7 @@ async def jobs_panel(
     await _migraciones(current_user, db)
     import json as _json
     from app.workers.queue_manager import get_state, jobs_all, cuota_hasta
+    from app.services.biblio_dedupe import RC_VERSION
     from app.core.timeutil import hora_local
     from sqlalchemy import func as F, or_ as OR
 
@@ -476,7 +477,7 @@ async def jobs_panel(
             if e.get("isbn"):
                 a["ed_isbn"] += 1
                 a["ed_idioma"] += "edlang" in e
-            a["limpias"] += e.get("rc") == 2
+            a["limpias"] += e.get("rc") == RC_VERSION   # la versión de las reglas de limpieza (antes estaba fijada a 2 y el contador marcaba 0)
             a["sin_portada"] += not e.get("cover_url")
             a["sin_sinopsis"] += not e.get("synopsis")
     fichas = select(F.count(Book.id)).where(Book.author.isnot(None), OR(Book.file_path.is_(None), Book.file_path.in_(["", "none", "null"])))
