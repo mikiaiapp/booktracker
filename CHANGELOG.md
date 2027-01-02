@@ -4,6 +4,9 @@
 
 ## [2.14.0] - 2027-01-02
 
+### 🔧 Cola del formato nuevo
+- Se relanza sola si queda parada con resúmenes por hacer; el lote de apuntes se reintenta 3 veces (antes un fallo de la IA se tragaba y el libro pasaba por la cola sin completarse) y, si la IA no responde, la cola espera y retoma. Trabajos muestra el estado del worker y un botón «Relanzar la cola ahora». En la cola de la Biblioteca, estas entradas explican lo que hacen en vez de mostrar las seis bolas.
+
 ### 🔈 Reproductor
 - Saltos de ±15 s, velocidad en la cabecera, temporizador de apagado, cola mixta (capítulos y personajes) y botón «↻ Audio». El audio guardado lleva el hash del texto y se invalida solo al rehacer un apartado.
 

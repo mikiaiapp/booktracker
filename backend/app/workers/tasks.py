@@ -445,6 +445,7 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                     update_progress(user_id, book_id, "phase3", 5,
                                     f"Formato nuevo: añadiendo el «Apunte» a {len(faltan)} resúmenes", model="Buscando IA...")
                     hechos_n = 0
+                    fallos_seguidos = 0
                     for i in range(0, len(faltan), 10):
                         if _check_revocation(user_id, book_id):
                             on_done(user_id, book_id)
@@ -458,14 +459,27 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                                 except Exception:
                                     e = []
                             return e or []
-                        try:
-                            res, m = await generar_apuntes([(c.title, c.summary, _ev(c)) for c in grupo], book.title, book.author,
-                                                           api_keys=keys, user_id=user_id, book_id=book_id)
-                        except AIQuotaError:
-                            raise
-                        except Exception as e:
-                            print(f"[WORKER] Apuntes de «{book.title}»: {e}")
-                            res, m = {}, None
+                        res, m, ultimo_error = {}, None, ""
+                        for intento in range(3):      # un fallo suelto de la IA no debe dejar el lote sin hacer y pasar al siguiente libro
+                            try:
+                                res, m = await generar_apuntes([(c.title, c.summary, _ev(c)) for c in grupo], book.title, book.author,
+                                                               api_keys=keys, user_id=user_id, book_id=book_id)
+                                if res:
+                                    break
+                                ultimo_error = "la IA no devolvió apuntes utilizables"
+                            except AIQuotaError:
+                                raise
+                            except Exception as e:
+                                ultimo_error = f"{type(e).__name__}: {str(e)[:120]}"
+                                print(f"[WORKER] Apuntes de «{book.title}» (intento {intento + 1}): {ultimo_error}")
+                            update_progress(user_id, book_id, "phase3", None, "", detail=f"Reintentando el lote de apuntes ({intento + 1}/3): {ultimo_error}")
+                            await asyncio.sleep(20)
+                        if not res:
+                            fallos_seguidos += 1
+                            if fallos_seguidos >= 2:   # la IA no responde: se espera y se retoma este libro, en vez de recorrer toda la cola sin hacer nada
+                                raise AIQuotaError(f"La IA no responde al añadir apuntes ({ultimo_error})", 300)
+                        else:
+                            fallos_seguidos = 0
                         for pos, c in enumerate(grupo, 1):
                             if pos in res:
                                 c.summary = c.summary.rstrip() + "\n\nApunte: " + res[pos]

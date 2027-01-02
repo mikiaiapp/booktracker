@@ -263,7 +263,13 @@ function QueuePanel({ onClose, books }) {
                       {title}
                       {info.model && <span className="queue-item-model">{info.model}</span>}
                     </div>
-                    <PhaseDots book={books.find(b => b.id === activeId)} phase={phase} pct={pct} labels onPhase={(f) => rehacerFase(books.find(b => b.id === activeId), f)} />
+                    {/rehacer res[uú]menes/i.test(title) ? (
+                      <div className="queue-item-detail">
+                        Añadiendo el «Apunte» (análisis de 2-3 frases) a los resúmenes de capítulo de este libro. El libro sigue analizado; no se vuelve a resumir nada.
+                      </div>
+                    ) : (
+                      <PhaseDots book={books.find(b => b.id === activeId)} phase={phase} pct={pct} labels onPhase={(f) => rehacerFase(books.find(b => b.id === activeId), f)} />
+                    )}
                     <MiniProgress pct={pct} phase={phase} />
                     <div className="queue-item-msg">{msg}</div>
                     {info.detail && <div className="queue-item-detail">{info.detail}</div>}
