@@ -44,3 +44,4 @@ class User(Base):
     shortcut_token = Column(String, nullable=True, index=True)
     # Avisos propios: JSON {"eventos": {evento: {"app": bool, "webhook": bool}}, "webhook_url": str}
     notif_prefs = Column(Text, nullable=True)
+    telegram_token = Column(EncryptedText, nullable=True)   # token del bot de Telegram del propio usuario (cifrado)

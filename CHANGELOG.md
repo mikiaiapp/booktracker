@@ -20,7 +20,7 @@
 - Detección de duplicados al subir (hash del archivo y título) antes de gastar cuota; búsqueda de autores por el título de una obra y búsqueda de biblioteca sin tildes y por varias palabras.
 
 ### 🔔 Avisos propios
-- Campana dentro de la app y webhook genérico opcional; eventos elegibles en Mi perfil.
+- Campana dentro de la app, **Telegram con el bot propio de cada usuario** (token cifrado y chat_id, con guía paso a paso en Mi perfil) y webhook genérico opcional; eventos elegibles en Mi perfil.
 
 ## [2.13.0] - 2027-01-02
 

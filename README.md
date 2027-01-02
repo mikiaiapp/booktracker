@@ -38,7 +38,7 @@ BookTracker no es solo un organizador, es una herramienta de análisis literario
 *   **💬 Diálogo Literario:** Haz preguntas difíciles a tus libros. La IA responderá basándose estrictamente en el contenido de la obra y **cita el pasaje y el capítulo** del texto.
 *   **🛡️ Lectura sin spoilers:** marca hasta qué capítulo llevas y resúmenes, personajes, chat y audio solo usan lo leído.
 *   **🎧 Reproductor con más control:** ±15 s, velocidad, temporizador de apagado, cola mixta y regenerar audio.
-*   **🔁 Rehacer una fase** tocando su bola, **detección de duplicados** al subir y **avisos propios** (campana y webhook opcional).
+*   **🔁 Rehacer una fase** tocando su bola, **detección de duplicados** al subir y **avisos propios** (campana, Telegram con tu propio bot y webhook opcional).
 
 ---
 

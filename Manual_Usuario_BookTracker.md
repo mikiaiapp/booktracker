@@ -104,7 +104,7 @@ En la cabecera puedes puntuar con estrellas, marcar el estado de lectura, **gene
 - **Llevo leído hasta:** en la pestaña Capítulos elige hasta dónde has leído; el resto queda bloqueado (resúmenes, personajes, chat y audio) hasta que lo quites.
 - **Rehacer una fase:** toca la bola de una fase en la cola o en la portada; se rehace ese apartado y los siguientes (gasta cuota de IA, te lo avisa).
 - **Subir un libro repetido:** la app te avisa antes de gastar cuota y te deja subirlo igualmente.
-- **Avisos:** la campana muestra los avisos; en Mi perfil → Avisos eliges qué eventos avisan y, si quieres, un webhook.
+- **Avisos:** la campana muestra los avisos; en Mi perfil → Avisos eliges qué eventos avisan y por dónde: la campana, tu propio bot de Telegram (la pantalla explica cómo crearlo con @BotFather y obtener el token y el chat_id) o un webhook.
 
 ## 7. Escuchar el libro
 Casi todo se puede escuchar en voz alta (hace falta clave de Gemini —voces gratuitas con los límites de Google— o de OpenAI —de pago—; el audio se guarda para no volver a generarlo).

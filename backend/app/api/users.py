@@ -192,6 +192,8 @@ async def test_api_endpoint(
 class NotifPrefsUpdate(BaseModel):
     eventos: dict = {}
     webhook_url: str = ""
+    telegram_chat_id: str = ""
+    telegram_token: Optional[str] = None   # None = dejar el guardado; "" = quitarlo
 
 
 @router.get("/notifications")
@@ -222,7 +224,7 @@ async def marcar_avisos_leidos(current_user: User = Depends(get_current_user)):
 @router.get("/notifications/prefs")
 async def leer_prefs_avisos(current_user: User = Depends(get_current_user)):
     from app.services.notificar import leer_prefs, EVENTOS
-    return {**leer_prefs(getattr(current_user, "notif_prefs", None)), "catalogo": EVENTOS}
+    return {**leer_prefs(getattr(current_user, "notif_prefs", None)), "catalogo": EVENTOS, "telegram_token_guardado": bool(getattr(current_user, "telegram_token", None))}
 
 
 @router.put("/notifications/prefs")
@@ -232,15 +234,24 @@ async def guardar_prefs_avisos(
     db: AsyncSession = Depends(get_global_db),
 ):
     import json
+    import re
     from app.services.notificar import leer_prefs, url_webhook_valida, EVENTOS
     url = (req.webhook_url or "").strip()
     if url and not url_webhook_valida(url):
         raise HTTPException(400, "El webhook debe ser una dirección http(s) pública (no se admiten direcciones de la red local).")
-    prefs = leer_prefs(json.dumps({"eventos": req.eventos, "webhook_url": url}))
+    chat = (req.telegram_chat_id or "").strip()
+    if chat and not re.fullmatch(r"-?\d{3,20}", chat):
+        raise HTTPException(400, "El chat_id de Telegram es un número (puede empezar por -).")
+    token = (req.telegram_token or "").strip() if req.telegram_token is not None else None
+    if token and not re.fullmatch(r"\d{6,12}:[A-Za-z0-9_-]{30,60}", token):
+        raise HTTPException(400, "El token del bot no tiene el formato esperado (123456789:AAH…).")
+    prefs = leer_prefs(json.dumps({"eventos": req.eventos, "webhook_url": url, "telegram_chat_id": chat}))
     user = (await db.execute(select(User).where(User.id == current_user.id))).scalar_one()
     user.notif_prefs = json.dumps(prefs)
+    if token is not None:
+        user.telegram_token = token or None
     await db.commit()
-    return {**prefs, "catalogo": EVENTOS}
+    return {**prefs, "catalogo": EVENTOS, "telegram_token_guardado": bool(user.telegram_token)}
 
 
 @router.post("/notifications/test")

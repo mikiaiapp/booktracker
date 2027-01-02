@@ -17,7 +17,7 @@ EVENTOS = {
     "libro_error": "Un libro falla o queda incompleto",
     "cola_vacia": "La cola de análisis se vacía",
 }
-PREFS_DEFECTO = {"eventos": {e: {"app": True, "webhook": False} for e in EVENTOS}, "webhook_url": ""}
+PREFS_DEFECTO = {"eventos": {e: {"app": True, "webhook": False, "telegram": False} for e in EVENTOS}, "webhook_url": "", "telegram_chat_id": ""}
 
 
 def leer_prefs(raw) -> dict:
@@ -28,8 +28,9 @@ def leer_prefs(raw) -> dict:
         data = {}
     for e in EVENTOS:
         d = (data.get("eventos") or {}).get(e) or {}
-        prefs["eventos"][e] = {"app": bool(d.get("app", True)), "webhook": bool(d.get("webhook", False))}
+        prefs["eventos"][e] = {"app": bool(d.get("app", True)), "webhook": bool(d.get("webhook", False)), "telegram": bool(d.get("telegram", False))}
     prefs["webhook_url"] = str(data.get("webhook_url") or "").strip()
+    prefs["telegram_chat_id"] = str(data.get("telegram_chat_id") or "").strip()
     return prefs
 
 
@@ -59,7 +60,7 @@ async def notificar(user_id: str, evento: str, titulo: str, cuerpo: str = "", bo
         if not user:
             return
         prefs = leer_prefs(getattr(user, "notif_prefs", None))
-        p = prefs["eventos"].get(evento, {"app": True, "webhook": False})
+        p = prefs["eventos"].get(evento, {"app": True, "webhook": False, "telegram": False})
         if p["app"] or forzar:
             async for db in get_user_db(user_id):
                 db.add(Notification(evento=evento, titulo=titulo[:200], cuerpo=cuerpo[:1000], book_id=book_id))
@@ -69,8 +70,15 @@ async def notificar(user_id: str, evento: str, titulo: str, cuerpo: str = "", bo
         if url and (p["webhook"] or forzar) and url_webhook_valida(url):
             async with httpx.AsyncClient(timeout=8, follow_redirects=False) as c:
                 await c.post(url, json={"app": "BookTracker", "evento": evento, "titulo": titulo, "mensaje": cuerpo, "book_id": book_id})
+        token, chat = getattr(user, "telegram_token", None), prefs["telegram_chat_id"]
+        if token and chat and (p["telegram"] or forzar):
+            texto = f"📚 {titulo}" + (f"\n{cuerpo}" if cuerpo else "")
+            async with httpx.AsyncClient(timeout=8, follow_redirects=False) as c:
+                r = await c.post(f"https://api.telegram.org/bot{token}/sendMessage", json={"chat_id": chat, "text": texto[:4000]})
+                if r.status_code != 200:
+                    print(f"[NOTIF] Telegram respondió {r.status_code}: {r.text[:120]}")   # sin token en el log
     except Exception as e:
-        print(f"[NOTIF] {evento}: {e}")
+        print(f"[NOTIF] {evento}: {type(e).__name__}")   # no se imprime el mensaje: una URL de Telegram lleva el token
 
 
 def notificar_fondo(user_id: str, evento: str, titulo: str, cuerpo: str = "", book_id: str = None) -> None:
