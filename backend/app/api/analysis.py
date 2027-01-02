@@ -163,22 +163,24 @@ async def summarize_single_chapter(
     if not chapter.raw_text:
         raise HTTPException(400, "Chapter has no text to summarize")
 
-    from app.workers.tasks import summarize_chapter_task
+    # Invalidar la caché de audio de este capítulo (cualquier voz)
     try:
-        task = summarize_chapter_task.delay(current_user.id, book_id, chapter_id)
-        # Invalidar cache de audio TTS de este capítulo
-        try:
-            cache_file = os.path.join(settings.AUDIO_DIR, current_user.id, f"tts_{book_id}_chapter_{chapter_id}.mp3")
-            if os.path.exists(cache_file):
-                os.remove(cache_file)
-        except Exception as e:
-            print(f"Error removing cached TTS file: {e}")
+        import glob as _glob
+        for f in _glob.glob(os.path.join(settings.AUDIO_DIR, current_user.id, f"tts_{book_id}_chapter_{chapter_id}*.mp3")):
+            os.remove(f)
     except Exception as e:
-        print(f"[API] Error lanzando tarea: {e}")
-        raise HTTPException(500, f"Error al encolar tarea: {str(e)}")
-    chapter.summary_status = "processing"
+        print(f"Error removing cached TTS file: {e}")
+
+    # Por la COLA de proceso (antes iba por libre: sin cola, sin espera por cuota y con un fallo marcaba el libro en error):
+    # el capítulo pasa a pendiente y se reanuda el libro, que resume este y los demás pendientes, uno tras otro.
+    chapter.summary_status = "pending"
+    book.phase3_done = False
+    book.status = "incomplete"
+    book.error_msg = None
     await db.commit()
-    return {"task_id": task.id, "chapter_id": chapter_id}
+    from app.workers.queue_manager import enqueue as q_enqueue
+    pos = q_enqueue(current_user.id, book_id, book.title, phases=["3"], force=False)
+    return {"status": "enqueued", "position": pos, "chapter_id": chapter_id}
 
 
 # ── Fase 5: Mapa Mental ───────────────────────────────────────

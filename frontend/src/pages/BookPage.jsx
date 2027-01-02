@@ -2431,7 +2431,7 @@ const ChaptersTab = React.memo(({ chapters = [], expanded, setExpanded, bookId, 
                         onClick={async () => {
                           try {
                             await chapterAPI.summarize(bookId, ch.id)
-                            toast.success('Resumiendo capítulo...')
+                            toast.success('En la cola: se resumirá este capítulo y los pendientes del libro')
                             onChapterSummarized()
                           } catch { toast.error('Error') }
                         }}>
