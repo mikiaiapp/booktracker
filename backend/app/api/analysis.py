@@ -622,8 +622,20 @@ async def get_queue_state(
         res = await db.execute(select(Book).where(Book.id == active_id))
         book = res.scalar_one_or_none()
         if book and book.status == "complete":
-            on_done(current_user.id, active_id)
-            state = get_state(current_user.id) # Refrescar estado tras limpieza
+            # Un libro ya completo puede estar EN MARCHA legítimamente (formato nuevo «3r», autor, podcast…): solo es un resto viejo si
+            # la cola no lo está trabajando para eso y lleva tiempo sin novedades. Antes cada consulta de la cola (la app la pide a cada
+            # rato) daba por terminado el libro en marcha, saltaba al siguiente y el trabajo se abortaba sin hacer nada.
+            import json as _j
+            from app.workers.queue_manager import _r as _rc
+            try:
+                aph = _j.loads(_rc().get(f"btq:{current_user.id}:aphases") or "[]")
+            except Exception:
+                aph = []
+            ts_act = float((state.get("infos", {}).get(active_id) or {}).get("ts") or 0)
+            en_trabajo = bool(aph) and str(aph[0]) in ("3r", "7", "7f", "repair", "podcast", "6")
+            if not en_trabajo and time.time() - ts_act > 900:
+                on_done(current_user.id, active_id)
+                state = get_state(current_user.id) # Refrescar estado tras limpieza
 
     await _migraciones(current_user, db)
     state = get_state(current_user.id)
