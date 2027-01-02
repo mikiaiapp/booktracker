@@ -526,6 +526,11 @@ async def relanzar_cola(current_user: User = Depends(get_current_user), db: Asyn
                 elif nombre == "fill_years" and "fill_years_task" not in vivas:
                     fill_years_task.delay(current_user.id)
                     relanzados.append(nombre)
+    if n == 0:
+        from app.workers.queue_manager import lanzar_pasadas_pendientes, job_get as _jg
+        if any((_jg(current_user.id, x) or {}).get("espera_cola") for x in ("fix_authors", "fill_years")):
+            r_lanz = lanzar_pasadas_pendientes(current_user.id)   # pasadas que cedieron el turno: la cola de libros ya está vacía
+            relanzados.append("pasadas de autores en espera")
     st = get_state(current_user.id) or {}
     return {"encolados": n, "relanzados": relanzados, "activo": bool(st.get("active")), "en_espera": len(st.get("queue") or [])}
 
