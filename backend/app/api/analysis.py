@@ -643,6 +643,29 @@ async def _migraciones(current_user, db):
     except Exception as e:
         print(f"[COLA] Autorreparación del formato nuevo: {e}")
 
+    # Migración única (pedida por Miki el 2/1/2027): completar fotos y biografías de autores (fase 7 de un libro de cada autor al que le
+    # falte algo) y, cuando la cola de libros quede vacía, la limpieza de bibliografías con la IA («arreglar autores»).
+    try:
+        from app.workers.queue_manager import _r as _r4, enqueue as _enq4, job_set as _js4, lanzar_pasadas_pendientes as _lp4
+        if _r4().set(f"btq:{current_user.id}:migr:autores_v3", "1", nx=True):
+            libros4 = [b for b in (await db.execute(select(Book).where(Book.phase3_done == True, Book.author.isnot(None)).order_by(Book.title))).scalars().all()   # noqa: E712
+                       if getattr(b, "shared_by_user_id", None) is None]
+            vistos4, n4 = set(), 0
+            for b in libros4:
+                a = (b.author or "").strip().lower()
+                if not a or a in vistos4:
+                    continue
+                vistos4.add(a)
+                mismos = [x for x in libros4 if (x.author or "").strip().lower() == a]
+                if not any(x.author_photo for x in mismos) or not any(x.author_bio for x in mismos):
+                    _enq4(current_user.id, b.id, f"{b.author} · foto y biografía", phases=["7"])
+                    n4 += 1
+            _js4(current_user.id, "fix_authors", "en cola", "Limpieza de bibliografías con la IA: espera a que acabe lo anterior", espera_cola=True)
+            _lp4(current_user.id)
+            print(f"[MIGRACIÓN] Autores: {n4} fichas de autor en cola y limpieza de bibliografías pendiente")
+    except Exception as e:
+        print(f"[MIGRACIÓN] autores v3: {e}")
+
     # Migración única: la pasada de «arreglar autores» que estuviera en marcha se pierde al reiniciar el servicio (el despliegue de
     # los Trabajos); se relanza una vez. Es idempotente: retoma lo que falte (idiomas, IA, carátulas).
     try:
