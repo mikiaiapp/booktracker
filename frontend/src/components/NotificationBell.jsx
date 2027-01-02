@@ -9,6 +9,7 @@ const ICONOS = { libro_completo: '✅', libro_error: '⚠️', cola_vacia: '📭
 export default function NotificationBell({ variant = 'nav' }) {
   const [data, setData] = useState({ no_leidas: 0, avisos: [] })
   const [abierto, setAbierto] = useState(false)
+  const [usaCampana, setUsaCampana] = useState(true)   // se oculta si ningún evento avisa en la campana (p. ej. con Telegram)
 
   const cargar = useCallback(async () => {
     try {
@@ -16,6 +17,19 @@ export default function NotificationBell({ variant = 'nav' }) {
       setData(data)
     } catch { /* sin conexión: se reintenta en el siguiente ciclo */ }
   }, [])
+
+  const cargarPrefs = useCallback(async () => {
+    try {
+      const { data } = await api.get('/users/notifications/prefs')
+      setUsaCampana(Object.values(data.eventos || {}).some(e => e.app))
+    } catch { /* se deja visible */ }
+  }, [])
+
+  useEffect(() => {
+    cargarPrefs()
+    window.addEventListener('avisos-prefs', cargarPrefs)
+    return () => window.removeEventListener('avisos-prefs', cargarPrefs)
+  }, [cargarPrefs])
 
   useEffect(() => {
     cargar()
@@ -30,6 +44,8 @@ export default function NotificationBell({ variant = 'nav' }) {
       try { await api.post('/users/notifications/read'); setData(d => ({ ...d, no_leidas: 0 })) } catch { /* se marcará la próxima vez */ }
     }
   }
+
+  if (!usaCampana) return null
 
   return (
     <div className={`notif-bell notif-${variant}`}>

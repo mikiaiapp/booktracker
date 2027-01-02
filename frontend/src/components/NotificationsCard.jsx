@@ -23,6 +23,7 @@ export default function NotificationsCard() {
       const { data } = await api.put('/users/notifications/prefs', body)
       setToken('')
       setPrefs(data)
+      window.dispatchEvent(new Event('avisos-prefs'))   // la campana se muestra u oculta al momento
       toast.success('Avisos guardados')
     } catch (e) {
       toast.error(e.response?.data?.detail || 'No se pudo guardar')
@@ -64,6 +65,10 @@ export default function NotificationsCard() {
           ))}
         </tbody>
       </table>
+      <button className="premium-btn secondary" style={{ justifyContent: 'center' }}
+        onClick={() => setPrefs(p => ({ ...p, eventos: Object.fromEntries(Object.entries(p.eventos).map(([k, v]) => [k, { ...v, app: false }])) }))}>
+        Quitar la campana (usar solo Telegram/webhook)
+      </button>
       <div style={{ display: 'grid', gap: '0.6rem', padding: '0.8rem', border: '1px solid var(--paper-dark)', borderRadius: 8 }}>
         <strong style={{ fontSize: '0.9rem' }}>Telegram (tu propio bot)</strong>
         <details style={{ fontSize: '0.85rem', color: 'var(--mist)' }}>
