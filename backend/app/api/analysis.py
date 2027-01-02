@@ -382,7 +382,12 @@ async def jobs_panel(
     total = (await db.execute(select(F.count(Chapter.id)).where(Chapter.book_id.in_(propios), *base))).scalar() or 0
     nuevos = (await db.execute(select(F.count(Chapter.id)).where(
         Chapter.book_id.in_(propios), *base, Chapter.summary.like("%Apunte:%")))).scalar() or 0
-    resumenes = {"total": total, "nuevos": nuevos, "viejos": total - nuevos}
+    por_libro = (await db.execute(
+        select(Book.title, F.count(Chapter.id)).join(Chapter, Chapter.book_id == Book.id)
+        .where(Book.id.in_(propios), *base, ~Chapter.summary.like("%Apunte:%"))
+        .group_by(Book.id, Book.title).order_by(Book.title))).all()
+    resumenes = {"total": total, "nuevos": nuevos, "viejos": total - nuevos,
+                 "por_libro": [{"titulo": t, "faltan": n} for t, n in por_libro]}
 
     # Autores
     filas = (await db.execute(select(Book.author, Book.author_bibliography, Book.author_photo, Book.author_bio)

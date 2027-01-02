@@ -30,6 +30,9 @@
 ### 🔒 Archivos con DRM o texto ilegible
 - Al detectar la estructura, el análisis **comprueba si el archivo tiene DRM** (EPUB con `rights.xml` o capítulos/imágenes cifrados; PDF con contraseña) **o si el texto extraído es ilegible** (menos del 70 % de letras), y se detiene con un mensaje claro («Sube una copia sin DRM») en lugar de resumir basura y gastar cuota de IA. La ofuscación de fuentes del EPUB no cuenta como DRM. No se intenta quitar ninguna protección.
 
+### 🧭 Trabajos: una sola tarjeta para la cola y el formato nuevo
+- «Cola de análisis» y «Resúmenes en el formato nuevo» eran el mismo trabajo: ahora son **una tarjeta** con la explicación de lo que hace, **qué libro se procesa ahora**, la barra de progreso y la lista **«Por hacer»** con los capítulos que le quedan a cada libro (el activo resaltado).
+
 ### ✍️ Formato nuevo: se añade el «Apunte», no se rehace el resumen
 - Rehacer los capítulos enteros era lento y la IA solo añadía el «Apunte» en 4 de cada 10. Ahora la fase `3r` **añade el «Apunte» a los resúmenes que no lo tienen a partir del propio resumen** (lotes de 10 capítulos, sin volver a leer el texto): mucho más rápido y fiable, y los resúmenes narrativos que ya tenían se conservan. Si la IA falla, el resumen queda como estaba; sin cuota, espera.
 

@@ -49,18 +49,36 @@ export default function JobsPanel() {
       </section>
 
       <section className="job-card">
-        <h3>Cola de análisis</h3>
-        {cola.activo
-          ? <p><strong>{cola.activo.titulo}</strong> · {PASOS[cola.activo.fase] || cola.activo.fase || ''}<br /><span className="job-nota">{cola.activo.mensaje}{cola.activo.modelo ? ` · ${cola.activo.modelo}` : ''}</span></p>
-          : <p className="job-nota">Nada en marcha.</p>}
-        {cola.n_esperando > 0 && <p className="job-nota">{cola.n_esperando} esperando turno: {cola.esperando.join(' · ')}{cola.n_esperando > cola.esperando.length ? '…' : ''}</p>}
-        {cola.pausada && <p className="job-wait">La cola está pausada.</p>}
-      </section>
+        <h3>Cola de análisis · formato nuevo de los resúmenes</h3>
+        <p className="job-expl">
+          La cola está <strong>añadiendo el «Apunte»</strong> (un breve análisis de 2-3 frases al final) a los resúmenes de capítulo que todavía no lo tienen.
+          Trabaja <strong>libro a libro</strong>: lee el resumen que ya existe, escribe el apunte y lo añade; no vuelve a resumir el capítulo.
+          Mientras tanto los libros siguen analizados y, si la IA se queda sin cuota, la cola espera y sigue sola.
+        </p>
 
-      <section className="job-card">
-        <h3>Resúmenes en el formato nuevo</h3>
+        <h4 className="job-sub">Ahora</h4>
+        {cola.activo
+          ? <p><strong>{cola.activo.titulo}</strong>{PASOS[cola.activo.fase] ? ` · ${PASOS[cola.activo.fase]}` : ''}<br />
+              <span className="job-nota">{cola.activo.mensaje}{cola.activo.modelo ? ` · ${cola.activo.modelo}` : ''}</span></p>
+          : <p className="job-nota">La cola está parada: no hay ningún libro en marcha.</p>}
+        {cola.pausada && <p className="job-wait">La cola está pausada.</p>}
+
+        <h4 className="job-sub">Progreso</h4>
         <Barra hecho={resumenes.nuevos} total={resumenes.total} etiqueta="Capítulos con «Apunte» al final" />
-        <p className="job-nota">{resumenes.viejos === 0 ? 'Todos los resúmenes están en el formato nuevo.' : `${resumenes.viejos} capítulos por rehacer (se hacen libro a libro, por orden alfabético). La IA no siempre añade el «Apunte».`}</p>
+
+        <h4 className="job-sub">Por hacer</h4>
+        {resumenes.viejos === 0
+          ? <p className="job-ok">✓ Todos los resúmenes están en el formato nuevo.</p>
+          : <>
+              <p className="job-nota">Quedan <strong>{resumenes.viejos}</strong> capítulos en <strong>{resumenes.por_libro.length}</strong> libros{cola.n_esperando > 0 ? ` (${cola.n_esperando} libros esperando turno en la cola)` : ''}:</p>
+              <ul className="job-lista">
+                {resumenes.por_libro.map(l => (
+                  <li key={l.titulo} className={cola.activo && cola.activo.titulo && cola.activo.titulo.startsWith(l.titulo) ? 'activo' : ''}>
+                    <span>{l.titulo}</span><span className="job-num">{l.faltan} capítulos</span>
+                  </li>
+                ))}
+              </ul>
+            </>}
       </section>
 
       <section className="job-card">
