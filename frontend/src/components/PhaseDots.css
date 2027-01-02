@@ -15,3 +15,6 @@
 /* En la portada del libro */
 .cover-phase-dots { margin-top: 0.3rem; display: flex; justify-content: center; }
 .cover-phase-dots .phase-dots { background: rgba(255,255,255,0.88); padding: 4px 7px; border-radius: 999px; }
+
+.phase-ball-btn { border: none; padding: 0; cursor: pointer; }
+.phase-ball-btn:hover { transform: scale(1.35); outline: 2px solid rgba(201,169,110,0.6); }

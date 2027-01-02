@@ -224,6 +224,36 @@ def on_done(uid: str, book_id: str):
         r.delete(_ak(uid))
     r.delete(_ik(uid, book_id))
     _pump(uid)
+    _avisar_fin(uid, book_id)
+
+
+def _avisar_fin(uid: str, book_id: str):
+    """Avisos propios (campana / webhook) al terminar un libro o vaciarse la cola; el usuario elige cuáles en Mi Perfil."""
+    try:
+        import asyncio
+        import threading
+
+        async def _run():
+            from sqlalchemy import select
+            from app.core.database import get_user_db
+            from app.models.book import Book
+            from app.services.notificar import notificar
+            titulo, estado, err = "", "", ""
+            async for db in get_user_db(uid):
+                b = (await db.execute(select(Book).where(Book.id == book_id))).scalar_one_or_none()
+                if b:
+                    titulo, estado, err = b.title or "", b.status or "", b.error_msg or ""
+                break
+            if estado == "complete" and _r().set(f"btq:{uid}:notif:{book_id}:ok", "1", nx=True, ex=900):
+                await notificar(uid, "libro_completo", f"«{titulo}» ya está analizado", "Resúmenes, personajes, mapa y podcast listos.", book_id)
+            elif estado in ("error", "shell_error") and _r().set(f"btq:{uid}:notif:{book_id}:err", "1", nx=True, ex=900):
+                await notificar(uid, "libro_error", f"«{titulo}» ha fallado", err[:300], book_id)
+            if not _r().get(_ak(uid)) and not _r().llen(_qk(uid)) and _r().set(f"btq:{uid}:notif:vacia", "1", nx=True, ex=600):
+                await notificar(uid, "cola_vacia", "La cola de análisis está vacía", "No queda ningún libro por procesar.")
+
+        threading.Thread(target=lambda: asyncio.run(_run()), daemon=True).start()
+    except Exception as e:
+        print(f"[NOTIF] {e}")
 
 
 def update_progress(uid: str, book_id: str, phase, pct, msg: str = "", model: str = "", detail=None):

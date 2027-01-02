@@ -103,6 +103,44 @@ async def trigger_phase3(
 
 # ── Fase 4: Resumen Global (Ensayo) ───────────────────────────
 
+# Bola de fase → (fase de cola por la que se empieza, banderas que se apagan)
+_REHACER_DESDE = {
+    "ficha": ("1", ["phase1_done"]),   # solo la ficha: no se vuelve a trocear el libro ni se pierden capítulos
+    "capitulos": ("3", ["phase3_done", "phase4_done", "phase5_done", "phase6_done"]),
+    "personajes": ("4", ["phase4_done", "phase5_done", "phase6_done"]),
+    "resumen": ("5", ["phase5_done", "phase6_done"]),
+    "mapa": ("5", ["phase5_done", "phase6_done"]),
+    "podcast": ("podcast", ["phase6_done"]),
+}
+
+
+@router.post("/{book_id}/redo-from/{fase}")
+async def redo_from_phase(
+    book_id: str,
+    fase: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Rehace un apartado (bola de fase) y, por cadena, los siguientes."""
+    if fase not in _REHACER_DESDE:
+        raise HTTPException(400, "Fase desconocida")
+    book = (await db.execute(select(Book).where(Book.id == book_id))).scalar_one_or_none()
+    if not book:
+        raise HTTPException(404, "Book not found")
+    if getattr(book, 'shared_by_user_id', None) is not None:
+        raise HTTPException(400, "Operación no permitida en libros compartidos")
+    inicio, banderas = _REHACER_DESDE[fase]
+    for b in banderas:
+        setattr(book, b, False)
+    book.status = "queued"
+    await db.commit()
+    from app.workers.queue_manager import enqueue as q_enqueue
+    fases = {"1": ["1"], "3": ["3", "4", "podcast"], "4": ["4", "podcast"],
+             "5": ["5", "podcast"], "podcast": ["podcast"]}[inicio]
+    q_enqueue(current_user.id, book_id, book.title, phases=fases, force=True)
+    return {"status": "enqueued", "book_id": book_id, "desde": fase}
+
+
 @router.post("/{book_id}/phase4")
 async def trigger_phase4(
     book_id: str,
@@ -780,6 +818,8 @@ async def get_podcast_audio(
         
         if not book:
             raise HTTPException(404, "Podcast not available")
+        if getattr(book, "read_upto", None) is not None:
+            raise HTTPException(403, "Bloqueado por la lectura sin spoilers")
 
         is_shared = getattr(book, 'shared_by_user_id', None) is not None
         shared_by_user_id = getattr(book, 'shared_by_user_id', None)
@@ -837,6 +877,34 @@ async def get_podcast_audio(
 
 
 # ── Muestra de Audio TTS para Ajustes ─────────────────────────
+
+@router.delete("/{book_id}/tts/audio")
+async def delete_tts_audio(
+    book_id: str,
+    type: str,
+    chapter_id: Optional[str] = None,
+    character_id: Optional[str] = None,
+    current_user: User = Depends(get_current_user),
+):
+    """«Regenerar audio»: borra el audio guardado de un apartado (todas las voces) para que se genere de nuevo al reproducirlo."""
+    if type not in ("synopsis", "author", "global_summary", "mindmap", "chapter", "character"):
+        raise HTTPException(400, "Tipo no válido")
+    seg = re.sub(r"[^a-zA-Z0-9_\-]", "_", book_id)
+    if type == "chapter" and chapter_id:
+        base = f"tts_{seg}_chapter_{re.sub(r'[^a-zA-Z0-9_-]', '_', chapter_id)}"
+    elif type == "character" and character_id:
+        base = f"tts_{seg}_character_{re.sub(r'[^a-zA-Z0-9_-]', '_', character_id)}"
+    else:
+        base = f"tts_{seg}_{type}"
+    n = 0
+    for f in glob.glob(os.path.join(settings.AUDIO_DIR, current_user.id, f"{base}_*.mp3")):
+        try:
+            os.remove(f)
+            n += 1
+        except Exception:
+            pass
+    return {"borrados": n}
+
 
 @router.get("/tts/status")
 async def tts_status(current_user: User = Depends(get_current_user)):
@@ -1029,6 +1097,16 @@ async def get_tts_audio(
 
         if not book:
             raise HTTPException(404, "Book not found")
+
+        # Lectura sin spoilers: no se lee en voz alta lo que revela más allá del capítulo leído
+        lim = getattr(book, "read_upto", None)
+        if lim is not None:
+            if type in ("global_summary", "mindmap", "podcast"):
+                raise HTTPException(403, "Bloqueado por la lectura sin spoilers")
+            if type == "chapter" and chapter_id:
+                ch_l = (await db.execute(select(Chapter).where(Chapter.id == chapter_id))).scalar_one_or_none()
+                if ch_l is not None and ch_l.order > lim:
+                    raise HTTPException(403, "Capítulo bloqueado por la lectura sin spoilers")
 
         is_shared = bool(getattr(book, 'shared_by_user_id', None) and getattr(book, 'original_book_id', None))
         shared_by_user_id = getattr(book, 'shared_by_user_id', None)
@@ -1319,6 +1397,13 @@ async def get_tts_audio(
         if not text_to_speak.strip():
             raise HTTPException(400, "No content to read")
 
+        # Caché coherente: el nombre lleva la huella del texto que se lee. Si el resumen, la ficha… cambian, la huella cambia y el audio
+        # antiguo deja de servirse solo (se genera uno nuevo y se borran los viejos); no hace falta acordarse de invalidar nada.
+        import hashlib
+        texto_h = hashlib.sha1(text_to_speak.strip().encode("utf-8")).hexdigest()[:8]
+        cache_base = cache_filename[:-len(voice)].rstrip("_")
+        cache_filename = f"{cache_base}_{voice}_{texto_h}"
+
         # 4. Comprobar cache exhaustivamente
         user_audio_dir = os.path.join(settings.AUDIO_DIR, current_user.id)
         os.makedirs(user_audio_dir, exist_ok=True)
@@ -1363,7 +1448,7 @@ async def get_tts_audio(
                 if not os.path.exists(s_dir):
                     continue
                 for pat in patterns:
-                    matches = glob.glob(os.path.join(s_dir, f"{pat}*.mp3"))
+                    matches = glob.glob(os.path.join(s_dir, f"{pat}*_{texto_h}.mp3"))
                     for m in matches:
                         if os.path.getsize(m) > 1000:
                             cached_file_found = m
@@ -1385,7 +1470,7 @@ async def get_tts_audio(
                     f"tts_{safe_source_id}_character_{safe_char_id}",
                 ]
             for pat in patterns:
-                matches = glob.glob(os.path.join(settings.AUDIO_DIR, "**", f"{pat}*.mp3"), recursive=True)
+                matches = glob.glob(os.path.join(settings.AUDIO_DIR, "**", f"{pat}*_{texto_h}.mp3"), recursive=True)
                 for m in matches:
                     if os.path.getsize(m) > 1000:
                         cached_file_found = m
@@ -1451,6 +1536,13 @@ async def get_tts_audio(
                                 pass
                         os.replace(temp_path, final_path)
                         print(f"[API] get_tts_audio: Generado exitosamente {final_path} ({os.path.getsize(final_path)} bytes)")
+                        # El texto cambió: se borran los audios antiguos de este apartado y voz (otra huella o sin huella)
+                        for viejo in glob.glob(os.path.join(user_audio_dir, f"{cache_base}_{voice}*.mp3")):
+                            if viejo != final_path:
+                                try:
+                                    os.remove(viejo)
+                                except Exception:
+                                    pass
                     else:
                         raise RuntimeError(f"El archivo generado para {cache_filename} está vacío o es inválido")
                 except Exception as e:
@@ -1472,7 +1564,7 @@ async def get_tts_audio(
 
             if usar_edge:
                 edge_voice = edge_fallback_voice(voice)
-                final_path = os.path.join(user_audio_dir, f"{cache_filename[:-len(voice)]}{edge_voice}.mp3")
+                final_path = os.path.join(user_audio_dir, f"{cache_base}_{edge_voice}_{texto_h}.mp3")
                 if not (os.path.exists(final_path) and os.path.getsize(final_path) > 1000):
                     temp_path = f"{final_path}.{uuid.uuid4().hex[:8]}.tmp"
                     try:

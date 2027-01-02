@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 from pydantic import BaseModel
 from typing import Optional
 import secrets
@@ -185,3 +186,65 @@ async def test_api_endpoint(
         if "quota" in error_msg.lower(): 
             error_msg = "Has excedido tu cuota de API"
         raise HTTPException(status_code=400, detail=error_msg)
+
+
+# ── Avisos propios (campana de la app y webhook opcional) ────────────────────
+class NotifPrefsUpdate(BaseModel):
+    eventos: dict = {}
+    webhook_url: str = ""
+
+
+@router.get("/notifications")
+async def listar_avisos(current_user: User = Depends(get_current_user)):
+    from sqlalchemy import select, desc
+    from app.core.database import get_user_db
+    from app.models.book import Notification
+    async for db in get_user_db(current_user.id):
+        filas = (await db.execute(select(Notification).order_by(desc(Notification.created_at)).limit(40))).scalars().all()
+        return {
+            "no_leidas": sum(1 for n in filas if not n.leida),
+            "avisos": [{"id": n.id, "evento": n.evento, "titulo": n.titulo, "cuerpo": n.cuerpo or "", "book_id": n.book_id,
+                        "leida": bool(n.leida), "fecha": n.created_at.isoformat() if n.created_at else None} for n in filas],
+        }
+
+
+@router.post("/notifications/read")
+async def marcar_avisos_leidos(current_user: User = Depends(get_current_user)):
+    from sqlalchemy import update
+    from app.core.database import get_user_db
+    from app.models.book import Notification
+    async for db in get_user_db(current_user.id):
+        await db.execute(update(Notification).where(Notification.leida == False).values(leida=True))  # noqa: E712
+        await db.commit()
+        return {"ok": True}
+
+
+@router.get("/notifications/prefs")
+async def leer_prefs_avisos(current_user: User = Depends(get_current_user)):
+    from app.services.notificar import leer_prefs, EVENTOS
+    return {**leer_prefs(getattr(current_user, "notif_prefs", None)), "catalogo": EVENTOS}
+
+
+@router.put("/notifications/prefs")
+async def guardar_prefs_avisos(
+    req: NotifPrefsUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_global_db),
+):
+    import json
+    from app.services.notificar import leer_prefs, url_webhook_valida, EVENTOS
+    url = (req.webhook_url or "").strip()
+    if url and not url_webhook_valida(url):
+        raise HTTPException(400, "El webhook debe ser una dirección http(s) pública (no se admiten direcciones de la red local).")
+    prefs = leer_prefs(json.dumps({"eventos": req.eventos, "webhook_url": url}))
+    user = (await db.execute(select(User).where(User.id == current_user.id))).scalar_one()
+    user.notif_prefs = json.dumps(prefs)
+    await db.commit()
+    return {**prefs, "catalogo": EVENTOS}
+
+
+@router.post("/notifications/test")
+async def probar_aviso(current_user: User = Depends(get_current_user)):
+    from app.services.notificar import notificar
+    await notificar(current_user.id, "prueba", "Aviso de prueba", "Si ves esto, los avisos de BookTracker funcionan.", forzar=True)
+    return {"ok": True}

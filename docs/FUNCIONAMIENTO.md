@@ -36,7 +36,10 @@ Biblioteca personal de libros (PDF y EPUB) que se analizan con IA: ficha, capít
 ## 4. Biblioteca y subida de libros
 
 - **Subir**: un archivo o **varios a la vez**, arrastrando; solo PDF y EPUB. También con el **atajo** y creando una **ficha sin archivo** (solo metadatos; el archivo se adjunta luego).
-- Al subir, el libro queda «en cola» y entra en el análisis (§6).
+- Al subir, el libro queda «en cola» y entra en el análisis (§6). **Duplicados:** se guarda el SHA-256 del archivo (`Book.file_hash`); si ya tienes ese archivo —o un libro con el mismo título normalizado— el servidor responde 409 con «Ya tienes «X»…» y no gasta cuota; la pantalla de subida pregunta si quieres subirlo igualmente (`?force=true`). En la subida en lote el duplicado sale como error de esa fila.
+- **Rehacer una fase:** cada bola de fase de la cola y de las portadas es un botón; al tocarla (con aviso de coste) `POST /api/analysis/{id}/redo-from/{fase}` (`ficha|capitulos|personajes|resumen|mapa|podcast`) apaga esa fase y las siguientes y la encola forzada (la ficha solo rehace la ficha; no se vuelve a trocear el libro).
+- **Lectura sin spoilers:** en Capítulos, «Llevo leído hasta» guarda `Book.read_upto` (orden, desde 0, del último capítulo leído). El servidor filtra el detalle del libro (capítulos posteriores sin resumen y con `locked`, personajes solo si aparecen en lo leído y sin arco/citas/relaciones, sin resumen global, mapa ni podcast), restringe el chat a lo leído (sin ensayo ni fichas) y devuelve 403 al pedir el audio de lo bloqueado. La lectura continua se detiene sola en el límite porque los capítulos bloqueados no cuentan como resumidos.
+- **Avisos propios:** campana en la barra lateral (y en el móvil) con los avisos guardados en la base del usuario (`notifications`) y, opcional, un webhook genérico (POST JSON `app, evento, titulo, mensaje, book_id`) a una URL https pública (se rechazan direcciones privadas/locales). En Mi perfil → Avisos se elige por evento (libro analizado, libro con error, cola vacía) si avisa en la campana y/o en el webhook. Preferencias en `users.notif_prefs`; código en `services/notificar.py` y `workers/queue_manager._avisar_fin`.
 - **Biblioteca**: rejilla de portadas con búsqueda por título o autor, filtros por **estado de lectura** (Todos, Por leer, Leyendo, Leídos, Compartidos) y por **estado del análisis** (Analizados, A medias, Procesando), cambio de portada y etiqueta de estado.
 - Los libros en proceso o a medias muestran **seis bolas**, una por pestaña del libro (Ficha —con el autor—, Capítulos —con sus resúmenes—, Personajes, Resumen global, Mapa mental, Podcast): 🟢 hecha, 🟠 en curso o a medias, ⚪ sin empezar.
 - **Cola de análisis** (botón de capas): libro activo con fase, modelo, línea de detalle y «última actividad hace X s» (aviso si pasan 2 min sin novedades), pausar, reanudar, quitar un libro y parar todo.
@@ -108,13 +111,14 @@ El prompt (`_SUMMARY_SYSTEM` en `ai_analyzer.py`) pide un **resumen narrativo**:
 - **Cada apartado** tiene su botón de arranque (y pausa/parar mientras suena). Capítulos y personajes pasan solos al siguiente de su lista.
 - **Lectura continua** (casilla «Seguir», activada por defecto): al acabar un apartado sigue con el siguiente que tenga contenido: Sinopsis → Autor → Capítulos → Personajes → Resumen global → Mapa mental. El podcast va aparte.
 - **Audio persistente y punto de lectura**: los `<audio>` (lecturas y podcast) son elementos únicos del documento (`hostAudio` en `BookPage.jsx`), no de la pantalla; cada visita al libro adjunta sus propios listeners y retira los anteriores (`_ownerId`/`_detach`), y `useEffect` recupera el estado si algo sigue sonando. El punto de lectura sale de `utils/readAlong.js` (fracción = tiempo/duración) y `components/ReadText.jsx` marca la frase (fondo amarillo); en capítulos el texto medido es «título. resumen. Eventos clave: …» (`chapterSpoken`, debe coincidir con el del servidor).
+- **Más control (cabecera):** saltos de −15 s/+15 s, **velocidad** (0,75–2×, recordada en el navegador) para lecturas y podcast, **temporizador de apagado** (15/30/45/60 min o al acabar el apartado), botón **↻ Audio** que borra el audio guardado de lo que suena y lo regenera, y **cola mixta** (botón ＋ en capítulos y personajes: p. ej. capítulos 3–6 y luego un personaje; al acabar el apartado pasa al siguiente de la cola). Al rehacer un apartado, el audio guardado se invalida solo: el nombre del archivo lleva el hash del texto (`…_<voz>_<hash>.mp3`) y se borran los de otra versión.
 - **Posición**: se recuerda (navegador + base de datos) para reanudar donde lo dejaste, también en otro dispositivo. **Parar** la borra.
 - **Voz y velocidad** en Ajustes. Hay **16 voces de Gemini** (gratis con tu clave de Gemini, con los límites diarios de la capa gratuita de Google) y **6 de OpenAI** (de pago). La voz decide el motor; si no hay clave de ese motor se usa la voz equivalente del otro (Kore / nova). Gemini devuelve PCM que se convierte a MP3 con `lameenc` (no hay ffmpeg en la imagen). Las muestras de voz se generan al pulsarlas (no se precargan) y se guardan. El audio se genera la primera vez (trozos de 1.500 caracteres en Gemini, 4 peticiones en paralelo, unidos en orden; el servidor responde cuando el archivo está completo) y se **guarda en caché por voz** (se reutiliza el audio de otra voz solo si no hay clave para generarlo con la elegida). Con «Seguir» activado, el cliente precarga el apartado siguiente (petición con `Range: bytes=0-0`: el servidor lo genera y lo guarda, solo viaja un byte) (`audio/<usuario>/tts_<libro>_<tipo>[_<id>]_<voz>.mp3`). En el móvil funciona con la pantalla bloqueada (Media Session).
 - Podcast: con OpenAI, cada línea con una voz (ANA = shimmer, CARLOS = echo) concatenadas en un MP3; con Gemini, una sola llamada multi-voz (ANA y CARLOS) por bloques. Cuota agotada → HTTP 429 con mensaje.
 
 ## 8. Diálogo con el libro
 
-Chat sobre el contenido del análisis. **Cuatro modos**: Erudito, Escritor (habla como el autor), Crítico y Para niños. El modelo es «Auto» (el de Ajustes) o cualquiera de los modelos reales de las claves guardadas. Admite dictado por voz. El historial se guarda por libro y se puede borrar.
+Chat sobre el contenido del análisis. Además de resúmenes y fichas, la respuesta se apoya en **fragmentos del texto completo** del libro (los párrafos que mejor casan con la pregunta, solo de los capítulos leídos si hay límite) y cita el pasaje y el capítulo. **Cuatro modos**: Erudito, Escritor (habla como el autor), Crítico y Para niños. El modelo es «Auto» (el de Ajustes) o cualquiera de los modelos reales de las claves guardadas. Admite dictado por voz. El historial se guarda por libro y se puede borrar.
 
 ## 9. Compartir con amigos
 
@@ -160,6 +164,10 @@ Amistad por invitación (se acepta o rechaza). Un libro se **comparte** con un a
 | POST | `/api/users/shortcut-token` | Genera una clave nueva del atajo |
 | GET | `/api/users/settings` | Claves (enmascaradas), modelo predeterminado y voz |
 | PUT | `/api/users/settings` | Guarda claves, modelo y voz |
+| GET | `/api/users/notifications` | Avisos de la campana (40 últimos y no leídos) |
+| POST | `/api/users/notifications/read` | Marca los avisos como leídos |
+| GET/PUT | `/api/users/notifications/prefs` | Eventos y webhook de los avisos |
+| POST | `/api/users/notifications/test` | Envía un aviso de prueba |
 | GET | `/api/users/ai-models` | Modelos reales de los proveedores con clave |
 | POST | `/api/users/test-api` | Prueba una clave de IA |
 
@@ -167,7 +175,8 @@ Amistad por invitación (se acepta o rechaza). Un libro se **comparte** con un a
 
 | Método | Ruta | Qué hace |
 |---|---|---|
-| POST | `/api/books/upload` | Sube un PDF/EPUB y lo encola (F1-F6) |
+| POST | `/api/books/upload` | Sube un PDF/EPUB y lo encola (F1-F6); 409 si ya existe (`?force=true` lo sube igualmente) |
+| PUT | `/api/books/{book_id}/reading-progress` | Lectura sin spoilers: `read_upto` (null = sin límite) |
 | POST | `/api/books/shortcut-upload` | Alta desde el atajo (Base64, clave en Authorization) |
 | GET | `/api/books/` | Lista de libros |
 | GET | `/api/books/{book_id}` | Ficha con capítulos y personajes |

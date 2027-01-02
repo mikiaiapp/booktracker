@@ -6,6 +6,7 @@ import { Key, Shield, ShieldOff, Eye, EyeOff, ArrowLeft, CheckCircle, LogOut, Ch
 import { api } from '../utils/api'
 import PasskeysCard from '../components/PasskeysCard'
 import ShortcutCard from '../components/ShortcutCard'
+import NotificationsCard from '../components/NotificationsCard'
 import './ProfilePage.css'
 
 export default function ProfilePage({ embedded = false }) {
@@ -235,6 +236,14 @@ export default function ProfilePage({ embedded = false }) {
               <h3 style={{ margin: 0 }}>Atajo para iPhone / iPad</h3>
             </div>
             <ShortcutCard />
+          </div>
+
+          <div className="premium-card">
+            <div className="section-header" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1.5rem' }}>
+              <Smartphone size={18} color="var(--gold)" />
+              <h3 style={{ margin: 0 }}>Avisos</h3>
+            </div>
+            <NotificationsCard />
           </div>
         </div>
       </div>

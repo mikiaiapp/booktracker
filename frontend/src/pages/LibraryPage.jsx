@@ -127,6 +127,26 @@ function QueuePanel({ onClose, books }) {
     } catch { toast.error('Error al cancelar') }
   }
 
+  // Tocar una bola de fase: rehace ese apartado (y los que dependen de él)
+  const rehacerFase = async (book, fase) => {
+    if (!book || book.is_shared) return
+    const aviso = {
+      ficha: 'la ficha (sinopsis, portada y autor)',
+      capitulos: 'los resúmenes de todos los capítulos y, después, personajes, resumen global, mapa y podcast',
+      personajes: 'los personajes y, después, resumen global, mapa y podcast',
+      resumen: 'el resumen global y el mapa mental (y el podcast)',
+      mapa: 'el resumen global y el mapa mental (y el podcast)',
+      podcast: 'el podcast',
+    }[fase.key]
+    if (!confirm(`Rehacer ${aviso} de «${book.title}».\n\nUsa la IA y consume cuota. ¿Continuar?`)) return
+    try {
+      const { analysisAPI } = await import('../utils/api')
+      await analysisAPI.redoFrom(book.id, fase.key)
+      toast.success(`Rehaciendo «${fase.label}» de «${book.title}»`)
+      await load()
+    } catch { toast.error('No se pudo rehacer este apartado') }
+  }
+
   // Construir lista unificada: activo primero, luego cola
   const getTitle = (bookId) => {
     const info = state?.infos?.[bookId]
@@ -243,7 +263,7 @@ function QueuePanel({ onClose, books }) {
                       {title}
                       {info.model && <span className="queue-item-model">{info.model}</span>}
                     </div>
-                    <PhaseDots book={books.find(b => b.id === activeId)} phase={phase} pct={pct} labels />
+                    <PhaseDots book={books.find(b => b.id === activeId)} phase={phase} pct={pct} labels onPhase={(f) => rehacerFase(books.find(b => b.id === activeId), f)} />
                     <MiniProgress pct={pct} phase={phase} />
                     <div className="queue-item-msg">{msg}</div>
                     {info.detail && <div className="queue-item-detail">{info.detail}</div>}
@@ -318,6 +338,7 @@ function QueuePanel({ onClose, books }) {
   )
 }
 
+const sinTildesBusq = (t) => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
 const PROCESSING_STATUSES = ['queued','identifying','analyzing_structure','analyzing','summarizing','generating_podcast','uploaded']
 
 // ── Página principal ──────────────────────────────────────────
@@ -422,9 +443,12 @@ export default function LibraryPage() {
       if (group) return group.statuses.includes(b.status)
       return true
     })
-    .filter(b => !search ||
-      b.title.toLowerCase().includes(search.toLowerCase()) ||
-      b.author?.toLowerCase().includes(search.toLowerCase()))
+    .filter(b => {   // sin tildes ni mayúsculas; todas las palabras, en título o autor, en cualquier orden
+      const q = sinTildesBusq(search).split(/\s+/).filter(Boolean)
+      if (!q.length) return true
+      const hay = sinTildesBusq(`${b.title || ''} ${b.author || ''}`)
+      return q.every(w => hay.includes(w))
+    })
     // Por fecha de publicación: el más moderno primero; sin fecha al final
     .sort((a, b) => (b.year || 0) - (a.year || 0) || (a.title || '').localeCompare(b.title || ''))
 
@@ -586,7 +610,7 @@ export default function LibraryPage() {
                         (inQueue || book.status === 'incomplete' || PROCESSING_STATUSES.includes(book.status))
                       return show ? (
                         <div className="cover-phase-dots">
-                          <PhaseDots book={book} phase={queueState?.active === book.id ? qi?.phase : null} pct={parseInt(qi?.pct || 0)} small />
+                          <PhaseDots book={book} phase={queueState?.active === book.id ? qi?.phase : null} pct={parseInt(qi?.pct || 0)} small onPhase={(f) => rehacerFase(book, f)} />
                         </div>
                       ) : null
                     })()}

@@ -2,6 +2,26 @@
 
 > Historial a partir de la v2.0.2 reconstruido desde el repositorio el 1/1/2027. El detalle de cómo funciona cada cosa está en [`docs/FUNCIONAMIENTO.md`](docs/FUNCIONAMIENTO.md).
 
+## [2.14.0] - 2027-01-02
+
+### 🔈 Reproductor
+- Saltos de ±15 s, velocidad en la cabecera, temporizador de apagado, cola mixta (capítulos y personajes) y botón «↻ Audio». El audio guardado lleva el hash del texto y se invalida solo al rehacer un apartado.
+
+### 🛡️ Lectura sin spoilers
+- «Llevo leído hasta» en Capítulos: resúmenes, personajes, chat y audio solo usan lo leído; resumen global, mapa y podcast quedan bloqueados.
+
+### 💬 Diálogo con citas
+- El chat busca en el texto completo del libro y cita el pasaje y el capítulo.
+
+### 🟢 Rehacer una fase
+- Las bolas de fase son botones que rehacen ese apartado y los siguientes (con aviso de coste). Arreglo: al forzar, los capítulos pendientes con resumen antiguo se rehacen.
+
+### 📚 Subida y búsqueda
+- Detección de duplicados al subir (hash del archivo y título) antes de gastar cuota; búsqueda de autores por el título de una obra y búsqueda de biblioteca sin tildes y por varias palabras.
+
+### 🔔 Avisos propios
+- Campana dentro de la app y webhook genérico opcional; eventos elegibles en Mi perfil.
+
 ## [2.13.0] - 2027-01-02
 
 ### 👤 Autores

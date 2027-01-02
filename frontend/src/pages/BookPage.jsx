@@ -115,7 +115,9 @@ export default function BookPage() {
   const activeData = data || prevData
   const book = activeData?.book || {}
   const statusInfo = status || {}
-  const chapters = activeData?.chapters || []
+  // Lectura sin spoilers: los capítulos aún sin leer pasan a estado «locked» y el resto de la pantalla los trata como no disponibles
+  const sinSpoilers = book.read_upto != null
+  const chapters = (activeData?.chapters || []).map(c => (c.locked ? { ...c, summary_status: 'locked' } : c))
   const characters = activeData?.characters || []
   const isProcessing = PROCESSING_STATUSES.includes(statusInfo.status)
 
@@ -138,6 +140,16 @@ export default function BookPage() {
   const continuousRef = React.useRef(continuous)
   continuousRef.current = continuous
   const nextSectionRef = React.useRef(null)
+  // Reproductor: velocidad en la cabecera, temporizador de apagado y cola de reproducción mixta
+  const velRef = React.useRef((() => { try { return parseFloat(localStorage.getItem('tts_speed_header')) || ttsSpeed } catch { return ttsSpeed } })())
+  const [velocidad, setVelocidad] = useState(velRef.current)
+  const [sleepMin, setSleepMin] = useState(0)            // 0 = sin temporizador · -1 = al terminar el apartado · n = minutos
+  const sleepFinRef = React.useRef(false)
+  const [cola, setCola] = useState([])                    // [{ type: 'chapter'|'character', id, label }]
+  const colaRef = React.useRef([])
+  colaRef.current = cola
+  const deColaRef = React.useRef(false)                   // lo que suena viene de la cola: al vaciarse, parar (no seguir con el resto)
+  const [verCola, setVerCola] = useState(false)
   const prefetchNextRef = React.useRef(null)
   const prefetchedRef = React.useRef(new Set())
   const lastSourceRef = React.useRef(null)   // 'tts' | 'podcast': qué fue lo último que sonó
@@ -170,7 +182,7 @@ export default function BookPage() {
       
       on('play', () => {
         toast.dismiss('tts-load')
-        el.playbackRate = ttsSpeed
+        el.playbackRate = velRef.current
         const params = new URLSearchParams(el.src.split('?')[1] || '')
         const t = params.get('type')
         prefetchNextRef.current?.(t, params.get('chapter_id'), params.get('character_id'))
@@ -228,6 +240,33 @@ export default function BookPage() {
         const t = params.get('type')
         const chId = params.get('chapter_id')
         const charId = params.get('character_id')
+
+        // Temporizador «al terminar el apartado»: se para aquí
+        const detener = () => {
+          setTtsPlaying(false); setTtsChapterPaused(false); setTtsCharPlaying(false); setTtsCharPaused(false)
+          setTtsInfoPlaying(false); setTtsInfoPaused(false)
+        }
+        if (sleepFinRef.current) {
+          sleepFinRef.current = false
+          setSleepMin(0)
+          detener()
+          toast('Temporizador: lectura parada al terminar el apartado', { icon: '😴' })
+          return
+        }
+        // Cola de reproducción mixta: lo siguiente de la cola; al vaciarse, se para
+        if (deColaRef.current) {
+          if (colaRef.current.length) {
+            const sig = colaRef.current[0]
+            colaRef.current = colaRef.current.slice(1)
+            setCola(q => q.slice(1))
+            setTimeout(() => reproducirDeCola(sig), 0)
+          } else {
+            deColaRef.current = false
+            detener()
+            toast('Cola de reproducción terminada', { icon: '✓' })
+          }
+          return
+        }
 
         // Comportamiento de lista de reproducción para capítulos
         if (t === 'chapter') {
@@ -317,7 +356,7 @@ export default function BookPage() {
       })
 
       on('loadedmetadata', () => {
-        el.playbackRate = ttsSpeed
+        el.playbackRate = velRef.current
         const params = new URLSearchParams(el.src.split('?')[1] || '')
         const t = params.get('type')
         const chId = params.get('chapter_id')
@@ -599,6 +638,61 @@ export default function BookPage() {
     setTtsPlaying(false); setTtsChapter(null); setTtsChapterPaused(false)
     localStorage.removeItem(storageKey)
     syncPlaybackToDB(true)
+  }
+
+  // ── Reproductor: saltar ±15 s, velocidad, temporizador, regenerar audio y cola mixta ──
+  const elementoActivo = () => {
+    const t = ttsAudioRef.current, p = audioRef.current
+    if (p && p.src && !p.paused) return p
+    if (t && t.src && t.src !== window.location.href && t.src !== '') return t
+    return p && p.src ? p : t
+  }
+  const saltar = (seg) => {
+    const el = elementoActivo()
+    if (!el || !isFinite(el.duration)) return
+    el.currentTime = Math.max(0, Math.min(el.duration, el.currentTime + seg))
+  }
+  const cambiarVelocidad = (v) => {
+    velRef.current = v
+    setVelocidad(v)
+    try { localStorage.setItem('tts_speed_header', String(v)) } catch (e) { /* sin almacenamiento */ }
+    ;[ttsAudioRef.current, audioRef.current].forEach(e => { if (e) e.playbackRate = v })
+  }
+  const regenerarAudio = async () => {
+    const el = ttsAudioRef.current
+    if (!el || !el.src || el.src === window.location.href) return toast('No hay ninguna lectura para regenerar', { icon: 'ℹ️' })
+    const q = new URLSearchParams(el.src.split('?')[1] || '')
+    const params = { type: q.get('type') }
+    if (q.get('chapter_id')) params.chapter_id = q.get('chapter_id')
+    if (q.get('character_id')) params.character_id = q.get('character_id')
+    try {
+      await analysisAPI.ttsDelete(id, params)
+      toast.loading('Regenerando el audio…', { id: 'tts-load' })
+      el.pause()
+      el._pendingSeekTime = 0
+      el.src = el.src.split('&r=')[0] + '&r=' + Date.now()
+      el.load()
+      el.play().catch(() => toast.dismiss('tts-load'))
+    } catch {
+      toast.error('No se pudo regenerar el audio')
+    }
+  }
+  const reproducirDeCola = (item) => {
+    if (!item) return
+    if (item.type === 'chapter') {
+      const c = (chaptersRef.current || []).find(x => String(x.id) === String(item.id))
+      if (c) playFromChapter(c, chaptersRef.current)
+    } else if (item.type === 'character') {
+      const c = (charactersRef.current || []).find(x => String(x.id) === String(item.id))
+      if (c) playCharacter(c, charactersRef.current)
+    }
+    deColaRef.current = true
+  }
+  const encolar = (type, obj) => {
+    const item = { type, id: obj.id, label: type === 'chapter' ? obj.title : `Personaje: ${obj.name}` }
+    if (!anyPlaying && !anyPaused && colaRef.current.length === 0) { reproducirDeCola(item); return }
+    setCola(q => [...q, item])
+    toast(`En la cola: ${item.label}`, { icon: '➕' })
   }
 
   const playFromChapter = (chapter = null, chaptersList = null) => {
@@ -1190,6 +1284,18 @@ export default function BookPage() {
 
   useEffect(() => { load(true) }, [id])
 
+  // Temporizador de apagado
+  useEffect(() => {
+    sleepFinRef.current = sleepMin === -1
+    if (sleepMin <= 0) return undefined
+    const t = setTimeout(() => {
+      ;[ttsAudioRef.current, audioRef.current].forEach(e => { if (e && !e.paused) e.pause() })
+      setSleepMin(0)
+      toast('Temporizador: lectura en pausa', { icon: '😴' })
+    }, sleepMin * 60000)
+    return () => clearTimeout(t)
+  }, [sleepMin])
+
   // Al volver a la pantalla de un libro cuyo audio sigue sonando, se recupera el control y el estado de los botones
   useEffect(() => {
     const el = ttsAudioRef.current
@@ -1394,7 +1500,7 @@ export default function BookPage() {
 
     on('play', () => {
       if (el.src === SILENCE_URL || el.src.startsWith('data:')) return
-      el.playbackRate = ttsSpeed
+      el.playbackRate = velRef.current
       lastSourceRef.current = 'podcast'
       setAudioPlaying(true)
       setAudioPaused(false)
@@ -1446,7 +1552,7 @@ export default function BookPage() {
 
     on('loadedmetadata', () => {
       if (el.src === SILENCE_URL || el.src.startsWith('data:')) return
-      el.playbackRate = ttsSpeed
+      el.playbackRate = velRef.current
       if (el.duration && isFinite(el.duration)) {
         setAudioDuration(el.duration)
       }
@@ -1642,6 +1748,30 @@ export default function BookPage() {
                     <span>Seguir</span>
                   </label>
                   {nowPlayingLabel && <span className="hero-now-playing" title={nowPlayingLabel}>{nowPlayingLabel}</span>}
+                  <div className="hero-extra-controls">
+                    <button onClick={() => saltar(-15)} disabled={!anyPlaying && !anyPaused} title="Retroceder 15 segundos">−15 s</button>
+                    <button onClick={() => saltar(15)} disabled={!anyPlaying && !anyPaused} title="Avanzar 15 segundos">+15 s</button>
+                    <select value={velocidad} onChange={e => cambiarVelocidad(parseFloat(e.target.value))} title="Velocidad de lectura">
+                      {[0.75, 1, 1.25, 1.5, 1.75, 2].map(v => <option key={v} value={v}>{v}×</option>)}
+                    </select>
+                    <select value={sleepMin} onChange={e => setSleepMin(parseInt(e.target.value))} title="Temporizador de apagado">
+                      <option value={0}>😴 Apagado: no</option>
+                      {[15, 30, 45, 60].map(m => <option key={m} value={m}>😴 {m} min</option>)}
+                      <option value={-1}>😴 Al acabar el apartado</option>
+                    </select>
+                    <button onClick={regenerarAudio} disabled={!anyPlaying && !anyPaused} title="Borra el audio guardado de lo que suena y lo vuelve a generar">↻ Audio</button>
+                    {cola.length > 0 && <button onClick={() => setVerCola(v => !v)} title="Cola de reproducción">Cola ({cola.length})</button>}
+                  </div>
+                  {verCola && cola.length > 0 && (
+                    <ul className="hero-cola">
+                      {cola.map((c, i) => (
+                        <li key={`${c.type}${c.id}${i}`}>
+                          <span>{c.label}</span>
+                          <button onClick={() => setCola(q => q.filter((_, j) => j !== i))} title="Quitar de la cola">×</button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               )}
             </div>
@@ -1808,6 +1938,8 @@ export default function BookPage() {
                     setExpanded={setExpandedChapter} 
                     bookId={id} 
                     onChapterSummarized={() => load(false)} 
+                    readUpto={book.read_upto}
+                    onSetReadUpto={async (v) => { try { await booksAPI.setReadUpto(id, v); await load(false); toast.success(v == null ? 'Lectura sin límite' : 'Lectura sin spoilers hasta ese capítulo') } catch { toast.error('No se pudo guardar') } }}
                     view={chaptersView} 
                     setView={setChaptersView} 
                     status={statusInfo} 
@@ -1820,11 +1952,12 @@ export default function BookPage() {
                     isPaused={ttsChapterPaused}
                     onResume={resumeCurrentTTS}
                     onPause={pauseTTS}
+                    onEnqueue={encolar}
                     isShared={book.is_shared}
                   />
                 )}
                 {tab === 'characters' && (
-                  <CharactersTab 
+                  <CharactersTab onEnqueue={encolar} 
                     characters={characters} 
                     bookId={id}
                     status={statusInfo} 
@@ -1842,7 +1975,10 @@ export default function BookPage() {
                     isShared={book.is_shared}
                   />
                 )}
-                {tab === 'summary' && (
+                {(tab === 'summary' || tab === 'mindmap' || tab === 'podcast') && sinSpoilers && (
+                  <div className="spoiler-lock">🔒 Lectura sin spoilers activa: este apartado se desbloquea cuando marques el libro como leído hasta el final (pestaña Capítulos → «Llevo leído hasta»).</div>
+                )}
+                {tab === 'summary' && !sinSpoilers && (
                   <SummaryTab 
                     book={book} 
                     status={statusInfo} 
@@ -1856,7 +1992,7 @@ export default function BookPage() {
                     onPause={pauseInfoTTS}
                   />
                 )}
-                {tab === 'mindmap' && (
+                {tab === 'mindmap' && !sinSpoilers && (
                   <div className="prose-content">
                     <TabPhaseBar phase={5} label="Mapa Mental" doneProp="has_mindmap" canProp="has_global_summary" status={statusInfo} isProcessing={isProcessing} onTrigger={triggerPhase} progressMsg={progressMsg} isShared={book.is_shared} />
                     {statusInfo.has_mindmap && hasContent('mindmap') && (
@@ -1872,7 +2008,7 @@ export default function BookPage() {
                     {statusInfo.has_mindmap ? <MindMap data={book.mindmap_data} /> : <p className="empty-tab">Generando el mapa mental...</p>}
                   </div>
                 )}
-                {tab === 'podcast' && (
+                {tab === 'podcast' && !sinSpoilers && (
                   <PodcastTab 
                     book={book} 
                     status={statusInfo} 
@@ -2348,7 +2484,7 @@ const SummaryTab = React.memo(({ book, status, isProcessing, onTrigger, onPlay, 
   )
 })
 
-const ChaptersTab = React.memo(({ chapters = [], expanded, setExpanded, bookId, onChapterSummarized, view, setView, status, isProcessing, onTrigger, onPlay, onStop, currentTtsId, isPlaying, isPaused, onResume, onPause, isShared = false }) => {
+const ChaptersTab = React.memo(({ readUpto = null, onSetReadUpto, chapters = [], expanded, setExpanded, bookId, onChapterSummarized, view, setView, status, isProcessing, onTrigger, onPlay, onStop, currentTtsId, isPlaying, isPaused, onResume, onPause, onEnqueue, isShared = false }) => {
   // Logic to check if all chapters are done
   const safeChapters = Array.isArray(chapters) ? chapters : []
   const allDone = safeChapters.length > 0 && safeChapters.every(c => c?.summary_status === 'done')
@@ -2366,6 +2502,17 @@ const ChaptersTab = React.memo(({ chapters = [], expanded, setExpanded, bookId, 
         isShared={isShared}
       />
       
+      {!isShared && onSetReadUpto && safeChapters.length > 0 && (
+        <div className="spoiler-select-row">
+          <label htmlFor="read-upto">📖 Llevo leído hasta</label>
+          <select id="read-upto" value={readUpto == null ? '' : readUpto}
+            onChange={e => onSetReadUpto(e.target.value === '' ? null : parseInt(e.target.value))}>
+            <option value="">Todo el libro (sin límite)</option>
+            {safeChapters.map(c => <option key={c.id} value={c.order}>{c.title}</option>)}
+          </select>
+          {readUpto != null && <span className="spoiler-hint">Resúmenes, personajes, chat y audio solo usan lo leído.</span>}
+        </div>
+      )}
       <div className="tab-section-header">
         <div className="view-toggle-wrap" style={{ marginBottom: 0 }}>
           <button className={`view-toggle-btn ${view === 'timeline' ? 'active' : ''}`} onClick={() => setView('timeline')}><GitBranch size={14} /> Breve</button>
@@ -2402,7 +2549,9 @@ const ChaptersTab = React.memo(({ chapters = [], expanded, setExpanded, bookId, 
                   <button className="chapter-header-btn" onClick={() => setExpanded(expanded === ch.id ? null : ch.id)}>
                     <span className="ch-num">{i+1}</span>
                     <span className="ch-title">{ch.title}</span>
-                    {hasSummary ? (
+                    {ch.summary_status === 'locked' ? (
+                      <span className="status-badge-pending">🔒 Sin leer</span>
+                    ) : hasSummary ? (
                       <span className="status-badge-done">Resumido</span>
                     ) : (
                       <span className="status-badge-pending">Pendiente</span>
@@ -2416,6 +2565,9 @@ const ChaptersTab = React.memo(({ chapters = [], expanded, setExpanded, bookId, 
                         onClick={() => onPlay(ch, safeChapters)}>
                         <Volume2 size={12} />
                       </button>
+                    )}
+                    {hasSummary && onEnqueue && (
+                      <button className="ch-action-btn" title="Añadir a la cola de reproducción" onClick={() => onEnqueue('chapter', ch)}>＋</button>
                     )}
                     {isChPlaying && (
                       <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
@@ -2492,7 +2644,7 @@ const ChaptersTab = React.memo(({ chapters = [], expanded, setExpanded, bookId, 
   )
 })
 
-const CharactersTab = React.memo(({ characters = [], bookId, status, isProcessing, onTrigger, onPlay, onStop, currentTtsId, isPlaying, isPaused, onResume, onPause, onRefresh, onOpenNetwork, isShared = false }) => {
+const CharactersTab = React.memo(({ characters = [], bookId, status, isProcessing, onTrigger, onPlay, onStop, currentTtsId, isPlaying, isPaused, onResume, onPause, onRefresh, onOpenNetwork, onEnqueue, isShared = false }) => {
   const safeChars = Array.isArray(characters) ? characters : []
   const hasSavedChar = safeChars.some(c => String(c.id) === String(currentTtsId) || c.name === currentTtsId)
 
@@ -2545,6 +2697,9 @@ const CharactersTab = React.memo(({ characters = [], bookId, status, isProcessin
                         onClick={() => onPlay(char, safeChars)}>
                         <Volume2 size={12} />
                       </button>
+                    )}
+                    {char.description && onEnqueue && (
+                      <button className="char-action-btn" title="Añadir a la cola de reproducción" onClick={() => onEnqueue('character', char)}>＋</button>
                     )}
                     {isCharPlaying && (
                       <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>

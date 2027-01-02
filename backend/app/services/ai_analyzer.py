@@ -699,7 +699,9 @@ async def generate_podcast_script(title, author, summary, chars, api_keys=None, 
 
 
 async def talk_to_book(title, author, context, msg, mode="default", history=None, api_keys=None):
-    system = f"Experto en {title}. Contexto:\n{_compress_text(context, 20000)}"
+    system = (f"Experto en {title}. Contexto:\n{_compress_text(context, 20000)}\n\n"
+              "Cuando respondas con datos del libro, apóyate en los FRAGMENTOS DEL TEXTO si los hay y cita entre comillas el pasaje y el capítulo "
+              "(p. ej. «…» — Capítulo 12). Si el contexto no lo recoge, dilo; no inventes citas. Respeta el LÍMITE DE LECTURA si existe.")
     return await _call_ai_with_retry(system, f"Usuario: {msg}", 2000, api_keys=api_keys)
 
 

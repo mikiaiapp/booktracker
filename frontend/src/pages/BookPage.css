@@ -2668,3 +2668,21 @@
 .hero-continuous input { accent-color: var(--gold, #c9a96e); cursor: pointer; }
 .hero-now-playing { font-size: 0.78rem; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.85; padding-right: 0.4rem; }
 @media (max-width: 768px) { .hero-now-playing { max-width: 100%; flex-basis: 100%; } }
+
+/* Reproductor: controles extra de la cabecera */
+.hero-extra-controls { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; width: 100%; margin-top: 0.5rem; }
+.hero-extra-controls button, .hero-extra-controls select {
+  background: rgba(255,255,255,0.08); color: var(--gold, #c9a96e); border: 1px solid rgba(201,169,110,0.35);
+  border-radius: 8px; padding: 0.3rem 0.6rem; font-size: 12.5px; cursor: pointer;
+}
+.hero-extra-controls button:disabled { opacity: 0.35; cursor: default; }
+.hero-extra-controls select option { color: #111; }
+.hero-cola { list-style: none; margin: 0.5rem 0 0; padding: 0; width: 100%; font-size: 13px; }
+.hero-cola li { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.3rem 0; border-bottom: 1px solid rgba(255,255,255,0.1); color: #eee; }
+.hero-cola button { background: none; border: none; color: #e57373; cursor: pointer; font-size: 16px; }
+
+/* Lectura sin spoilers */
+.spoiler-select-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.4rem 0 0.8rem; font-size: 13px; }
+.spoiler-select-row select { max-width: 100%; padding: 0.3rem 0.5rem; border-radius: 8px; }
+.spoiler-hint { opacity: 0.7; font-size: 12px; }
+.spoiler-lock { padding: 1rem; border: 1px dashed rgba(201,169,110,0.5); border-radius: 10px; margin: 0.8rem 0; font-size: 14px; }

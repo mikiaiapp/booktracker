@@ -35,7 +35,10 @@ BookTracker no es solo un organizador, es una herramienta de análisis literario
 *   **🗣️ Voces de Gemini (gratis con tu clave) y OpenAI**, con selector de voz y velocidad en Ajustes.
 *   **🔊 Escucha en voz alta:** sinopsis, biografía del autor, cada capítulo, cada personaje, el resumen global y el mapa mental, con **play/pausa/parar en la cabecera**, lectura continua entre apartados y reanudación por donde ibas (también con la pantalla bloqueada).
 *   **📊 Cola con seguimiento:** una bola por apartado del libro, igual que sus pestañas (🟢 hecha, 🟠 en curso, ⚪ sin empezar), qué está haciendo en cada momento y reanudación automática tras reiniciar o quedarse sin cuota.
-*   **💬 Diálogo Literario:** Haz preguntas difíciles a tus libros. La IA responderá basándose estrictamente en el contenido de la obra.
+*   **💬 Diálogo Literario:** Haz preguntas difíciles a tus libros. La IA responderá basándose estrictamente en el contenido de la obra y **cita el pasaje y el capítulo** del texto.
+*   **🛡️ Lectura sin spoilers:** marca hasta qué capítulo llevas y resúmenes, personajes, chat y audio solo usan lo leído.
+*   **🎧 Reproductor con más control:** ±15 s, velocidad, temporizador de apagado, cola mixta y regenerar audio.
+*   **🔁 Rehacer una fase** tocando su bola, **detección de duplicados** al subir y **avisos propios** (campana y webhook opcional).
 
 ---
 

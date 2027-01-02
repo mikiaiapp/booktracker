@@ -31,6 +31,7 @@ class Book(BookBase):
     file_path = Column(String, nullable=True)
     file_type = Column(String, nullable=True)  # pdf | epub
     file_size = Column(Integer, nullable=True)
+    file_hash = Column(String, nullable=True)   # SHA-256 del archivo subido (detección de duplicados)
 
     # Processing state
     status = Column(String, default="uploaded")
@@ -61,6 +62,7 @@ class Book(BookBase):
     rating = Column(Float, nullable=True)
     notes = Column(Text, nullable=True)
     playback_state = Column(JSON, nullable=True)  # {chapters: {}, characters: {}, info: {}}
+    read_upto = Column(Integer, nullable=True)   # lectura sin spoilers: «order» (desde 0) del último capítulo leído; None = sin límite
     started_at = Column(DateTime, nullable=True)
     finished_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, server_default=func.now())
@@ -132,4 +134,17 @@ class ChatMessage(BookBase):
     content = Column(Text, nullable=False)
     mode = Column(String, default="default")  # default | author | critic | child
     model = Column(String, nullable=True)     # modelo de IA que respondió (p. ej. gemini-2.5-flash, gpt-4o)
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class Notification(BookBase):
+    """Aviso dentro de la app (campana de la cabecera)."""
+    __tablename__ = "notifications"
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    evento = Column(String, nullable=False)      # libro_completo | libro_error | cola_vacia | prueba
+    titulo = Column(String, nullable=False)
+    cuerpo = Column(Text, nullable=True)
+    book_id = Column(String, nullable=True)
+    leida = Column(Boolean, default=False)
     created_at = Column(DateTime, server_default=func.now())

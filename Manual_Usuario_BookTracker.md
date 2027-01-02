@@ -100,6 +100,12 @@ En la cabecera puedes puntuar con estrellas, marcar el estado de lectura, **gene
 
 ---
 
+### Lectura sin spoilers, rehacer fases y avisos
+- **Llevo leído hasta:** en la pestaña Capítulos elige hasta dónde has leído; el resto queda bloqueado (resúmenes, personajes, chat y audio) hasta que lo quites.
+- **Rehacer una fase:** toca la bola de una fase en la cola o en la portada; se rehace ese apartado y los siguientes (gasta cuota de IA, te lo avisa).
+- **Subir un libro repetido:** la app te avisa antes de gastar cuota y te deja subirlo igualmente.
+- **Avisos:** la campana muestra los avisos; en Mi perfil → Avisos eliges qué eventos avisan y, si quieres, un webhook.
+
 ## 7. Escuchar el libro
 Casi todo se puede escuchar en voz alta (hace falta clave de Gemini —voces gratuitas con los límites de Google— o de OpenAI —de pago—; el audio se guarda para no volver a generarlo).
 
@@ -111,6 +117,8 @@ Casi todo se puede escuchar en voz alta (hace falta clave de Gemini —voces gra
 *   En el móvil sigue sonando con la pantalla bloqueada y puedes usar los controles del sistema.
 
 ---
+
+- **Más control:** botones −15 s/+15 s, velocidad, temporizador de apagado, ↻ Audio (regenera) y cola con ＋ en capítulos y personajes.
 
 ## 8. Autores y amigos
 *   **Autores:** biografía, bibliografía **sin duplicados** (una sola entrada por obra aunque haya nuevas ediciones o traducciones) con carátulas y sinopsis, y cada obra marcada como **analizada**, **en análisis**, **sin analizar** o **fuera de tu biblioteca** (puedes **añadir** un libro a tu biblioteca), y herramientas para **fusionar** autores o quitar duplicados.

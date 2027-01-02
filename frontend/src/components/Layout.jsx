@@ -3,6 +3,7 @@ import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { Upload, Library, Users, UserCheck, X, Settings } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { socialAPI } from '../utils/api'
+import NotificationBell from './NotificationBell'
 import './Layout.css'
 
 export default function Layout() {
@@ -100,6 +101,7 @@ export default function Layout() {
             <Upload size={18} strokeWidth={1.5} />
             <span>Subir libro</span>
           </NavLink>
+          <NotificationBell variant="nav" />
         </nav>
 
         <div className="sidebar-branding-v3">
@@ -119,6 +121,7 @@ export default function Layout() {
       </aside>
 
       <div className="mobile-user">
+        <NotificationBell variant="mobile" />
         <button className="mobile-user-btn" style={{ background: avatarBg }}
                 onClick={goSettings} aria-label="Ajustes">
           {initial}

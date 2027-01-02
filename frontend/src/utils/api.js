@@ -55,15 +55,16 @@ export const authAPI = {
 export const booksAPI = {
   list: () => api.get(`/books/?t=${Date.now()}`),
   get: (id) => api.get(`/books/${id}?t=${Date.now()}`),
-  upload: (file, onProgress) => {
+  upload: (file, onProgress, force = false) => {
     const form = new FormData()
     form.append('file', file)
-    return api.post('/books/upload', form, {
+    return api.post(force ? '/books/upload?force=true' : '/books/upload', form, {
       headers: { 'Content-Type': 'multipart/form-data' },
       onUploadProgress: e => onProgress?.(Math.round((e.loaded * 100) / e.total)),
     })
   },
   update: (id, data) => api.patch(`/books/${id}`, data),
+  setReadUpto: (id, readUpto) => api.put(`/books/${id}/reading-progress`, { read_upto: readUpto }),
   updateCover: (id, cover_url) => api.patch(`/books/${id}/cover`, { cover_url }),
   uploadCover: (id, file) => {
     const form = new FormData()
@@ -97,6 +98,7 @@ export const analysisAPI = {
   triggerPhase1: (bookId, force = false) => api.post(`/analysis/${bookId}/phase1?force=${force}`),
   triggerPhase2: (bookId, force = false) => api.post(`/analysis/${bookId}/phase2?force=${force}`),
   triggerPhase3: (bookId, force = false) => api.post(`/analysis/${bookId}/phase3?force=${force}`),
+  redoFrom: (bookId, fase) => api.post(`/analysis/${bookId}/redo-from/${fase}`),
   triggerPhase3b: (bookId) => api.post(`/analysis/${bookId}/phase3b`), // legacy alias
   triggerPhase4: (bookId, force = false) => api.post(`/analysis/${bookId}/phase4?force=${force}`),
   triggerPhase5: (bookId, force = false) => api.post(`/analysis/${bookId}/phase5?force=${force}`),
@@ -104,6 +106,7 @@ export const analysisAPI = {
   triggerPodcast: (bookId, force = false) => api.post(`/analysis/${bookId}/podcast?force=${force}`),
   podcastAudioUrl: (bookId) => `${BASE}/analysis/${bookId}/podcast/audio`,
   ttsStatus: () => api.get('/analysis/tts/status'),
+  ttsDelete: (bookId, params) => api.delete(`/analysis/${bookId}/tts/audio`, { params }),
   ttsAudioUrl: (bookId) => `${BASE}/analysis/${bookId}/tts/audio`,
   downloadUrl: (bookId) => `${BASE}/analysis/${bookId}/download`,
   fillYears: () => api.post('/analysis/fill-years'),

@@ -8,6 +8,7 @@ import os
 import uuid
 import base64
 import binascii
+import hashlib
 import io
 import aiofiles
 
@@ -105,10 +106,11 @@ async def _find_existing_book(db, title: str, author: str, isbn: str, exclude_id
 @router.post("/upload", status_code=201)
 async def upload_book(
     file: UploadFile = File(...),
+    force: bool = False,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await _register_upload(file, current_user, db)
+    return await _register_upload(file, current_user, db, allow_duplicate=force)
 
 
 class ShortcutUpload(BaseModel):
@@ -163,7 +165,37 @@ async def _shortcut_register(data: ShortcutUpload, authorization: str, global_db
         return await _register_upload(file, user, db)
 
 
-async def _register_upload(file: UploadFile, current_user: User, db: AsyncSession):
+def _norm_titulo(s: str) -> str:
+    import re, unicodedata
+    s = "".join(c for c in unicodedata.normalize("NFD", (s or "").lower()) if unicodedata.category(c) != "Mn")
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+async def _buscar_duplicado(db: AsyncSession, content: bytes, filename: str, digest: str):
+    """Libro ya existente con el mismo archivo (hash) o el mismo título; (libro, motivo) o (None, None)."""
+    libros = (await db.execute(select(Book).where(Book.status != "shell"))).scalars().all()
+    for b in libros:
+        if b.file_hash == digest:
+            return b, "el mismo archivo"
+    for b in libros:   # libros subidos antes de guardar el hash: se compara el contenido si el tamaño coincide
+        if not b.file_hash and b.file_size == len(content) and b.file_path and os.path.exists(b.file_path):
+            try:
+                with open(b.file_path, "rb") as f:
+                    if hashlib.sha256(f.read()).hexdigest() == digest:
+                        b.file_hash = digest
+                        await db.commit()
+                        return b, "el mismo archivo"
+            except OSError:
+                continue
+    t = _norm_titulo(filename.rsplit(".", 1)[0])
+    if len(t) >= 6:
+        for b in libros:
+            if _norm_titulo(b.title) == t:
+                return b, "el mismo título"
+    return None, None
+
+
+async def _register_upload(file: UploadFile, current_user: User, db: AsyncSession, allow_duplicate: bool = False):
     # Validate file type
     print(f"[API] Iniciando subida de: {file.filename}")
     if not file.filename:
@@ -185,6 +217,12 @@ async def _register_upload(file: UploadFile, current_user: User, db: AsyncSessio
     except Exception as e:
         print(f"[API] Error al leer archivo: {e}")
         raise HTTPException(500, f"Error al leer el archivo: {e}")
+
+    digest = hashlib.sha256(content).hexdigest()
+    if not allow_duplicate:
+        dup, motivo = await _buscar_duplicado(db, content, file.filename, digest)
+        if dup:
+            raise HTTPException(409, f"Ya tienes «{dup.title}» en tu biblioteca ({motivo}). No se ha subido para no gastar cuota de IA.")
 
     shell_book = None
     book_id = str(uuid.uuid4())
@@ -209,6 +247,7 @@ async def _register_upload(file: UploadFile, current_user: User, db: AsyncSessio
             file_path=file_path,
             file_type=ext,
             file_size=len(content),
+            file_hash=digest,
             status="uploaded",
         )
         db.add(book)
@@ -465,6 +504,49 @@ async def get_book(
                 return json.loads(val)
             except: return default
 
+        # Lectura sin spoilers: solo se sirve lo que hay hasta el último capítulo leído
+        lim = getattr(book, "read_upto", None)
+        sin_spoilers = lim is not None
+        if sin_spoilers:
+            chapters_out = []
+            for c in chapters:
+                bloqueado = c.order > lim
+                chapters_out.append({
+                    "id": c.id, "title": c.title, "order": c.order,
+                    "summary": "" if bloqueado else (c.summary or ""), "summary_status": c.summary_status,
+                    "key_events": [] if bloqueado else _safe_json(c.key_events, []), "locked": bloqueado,
+                })
+            # un personaje solo se muestra si aparece en un capítulo ya leído; su ficha completa revelaría el final
+            leidos = " ".join(((c.raw_text or "") + " " + (c.summary or "")).lower() for c in chapters if c.order <= lim)
+            characters_out = []
+            for c in characters:
+                nombre = (c.name or "").lower().strip()
+                if nombre and nombre.split()[0] in leidos:
+                    characters_out.append({
+                        "id": c.id, "name": c.name, "role": c.role, "description": c.description,
+                        "personality": c.personality, "arc": "", "relationships": {}, "key_moments": [], "quotes": [],
+                        "spoiler_limited": True,
+                    })
+        else:
+            chapters_out = [
+                {
+                    "id": c.id, "title": c.title, "order": c.order,
+                    "summary": c.summary or "", "summary_status": c.summary_status,
+                    "key_events": _safe_json(c.key_events, [])
+                }
+                for c in chapters
+            ]
+            characters_out = [
+                {
+                    "id": c.id, "name": c.name, "role": c.role,
+                    "description": c.description, "personality": c.personality,
+                    "arc": c.arc, "relationships": _safe_json(c.relationships, {}),
+                    "key_moments": _safe_json(c.key_moments, []),
+                    "quotes": _safe_json(c.quotes, [])
+                }
+                for c in characters
+            ]
+
         return {
             "book": {
                 "id": book.id,
@@ -482,10 +564,11 @@ async def get_book(
                 "phase4_done": orig_book.phase4_done,
                 "phase5_done": orig_book.phase5_done,
                 "phase6_done": orig_book.phase6_done,
-                "global_summary": orig_book.global_summary or "",
-                "mindmap_data": _safe_json(orig_book.mindmap_data, {"center": orig_book.title, "branches": []}),
-                "podcast_script": orig_book.podcast_script or "",
-                "podcast_audio_path": orig_book.podcast_audio_path or "",
+                "read_upto": lim,
+                "global_summary": "" if sin_spoilers else (orig_book.global_summary or ""),
+                "mindmap_data": {"center": orig_book.title, "branches": []} if sin_spoilers else _safe_json(orig_book.mindmap_data, {"center": orig_book.title, "branches": []}),
+                "podcast_script": "" if sin_spoilers else (orig_book.podcast_script or ""),
+                "podcast_audio_path": "" if sin_spoilers else (orig_book.podcast_audio_path or ""),
                 "podcast_duration": orig_book.podcast_duration or (int(len(orig_book.podcast_script.split()) / 2.5) if orig_book.podcast_script else 0),
                 "has_file": bool(orig_book.file_path) if not is_shared else False,
                 "file_type": orig_book.file_type,
@@ -501,24 +584,8 @@ async def get_book(
                 "owner_username": owner_username,
                 "original_book_id": original_book_id,
             },
-            "chapters": [
-                {
-                    "id": c.id, "title": c.title, "order": c.order, 
-                    "summary": c.summary or "", "summary_status": c.summary_status,
-                    "key_events": _safe_json(c.key_events, [])
-                }
-                for c in chapters
-            ],
-            "characters": [
-                {
-                    "id": c.id, "name": c.name, "role": c.role, 
-                    "description": c.description, "personality": c.personality,
-                    "arc": c.arc, "relationships": _safe_json(c.relationships, {}),
-                    "key_moments": _safe_json(c.key_moments, []),
-                    "quotes": _safe_json(c.quotes, [])
-                }
-                for c in characters
-            ],
+            "chapters": chapters_out,
+            "characters": characters_out,
             "others": other_books
         }
     except HTTPException:
@@ -528,6 +595,26 @@ async def get_book(
         import traceback
         traceback.print_exc()
         raise HTTPException(500, f"Error cargando detalle del libro: {str(e)}")
+
+
+# ── Lectura sin spoilers ──────────────────────────────────────────────────────
+class ReadingProgressRequest(BaseModel):
+    read_upto: Optional[int] = None   # «order» del último capítulo leído (desde 0); null = sin límite
+
+
+@router.put("/{book_id}/reading-progress")
+async def set_reading_progress(
+    book_id: str,
+    req: ReadingProgressRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    book = (await db.execute(select(Book).where(Book.id == book_id))).scalar_one_or_none()
+    if not book:
+        raise HTTPException(404, "Book not found")
+    book.read_upto = None if req.read_upto is None or req.read_upto < 0 else req.read_upto
+    await db.commit()
+    return {"read_upto": book.read_upto}
 
 
 # ── Update reading status ─────────────────────────────────────────────────────

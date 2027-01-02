@@ -526,7 +526,8 @@
 
 @media (max-width: 768px) and (orientation: portrait) {
   .mobile-user {
-    display: block;
+    display: flex;
+    align-items: center;
     position: fixed;
     top: calc(0.6rem + env(safe-area-inset-top, 0px));
     right: 0.75rem;

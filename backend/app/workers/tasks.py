@@ -474,7 +474,8 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                         on_done(user_id, book_id)
                     return
                 else:
-                    pending = [c for c in chaps if not _chapter_settled(c)]
+                    # al forzar, un capítulo «pending» se rehace aunque conserve el resumen anterior
+                    pending = [c for c in chaps if (force and c.summary_status == "pending") or not _chapter_settled(c)]
 
                 # La sinopsis no espera a los resúmenes: tiendas online y, si no, los primeros capítulos
                 await _ensure_synopsis(db, book, keys, user_id, book_id)

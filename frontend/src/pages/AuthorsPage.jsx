@@ -521,18 +521,25 @@ export default function AuthorsPage() {
     if (!cacheObras.has(a)) cacheObras.set(a, buildObras(a))
     return [a.name, cacheObras.get(a)]
   })), [authors])
+  // Títulos de cada autor (libros de la app + bibliografía con sus traducciones), para buscar al autor por el título de una obra
+  const titulosPor = useMemo(() => Object.fromEntries((authors || []).map(a => [a.name,
+    [...new Set([...(a.books || []).map(b => b.title), ...(a.bibliography || []).flatMap(itemTitles)].filter(Boolean))]
+      .map(t => ({ t, n: sinTildes(t) }))])), [authors])
   // Autores que cumplen la búsqueda y el estado (sin la letra: así las letras se atenúan según lo que queda)
   const candidatos = useMemo(() => {
     const q = sinTildes(consulta).trim().split(/\s+/).filter(Boolean)
     return (authors || []).filter(a => {
       const n = sinTildes(a.name)
-      if (q.length && !q.every(w => n.includes(w))) return false      // todas las palabras, en cualquier orden (nombre o apellido)
+      if (q.length && !q.every(w => n.includes(w))) {                  // todas las palabras, en cualquier orden (nombre o apellido)
+        const hit = (titulosPor[a.name] || []).find(x => q.every(w => x.n.includes(w)))   // … o el título de una de sus obras
+        if (!hit) return false
+      }
       const o = obrasPor[a.name]
       if (estadoAutor === 'analizados' && !(o?.analizados.length > 0)) return false
       if (estadoAutor === 'sin' && (o?.analizados.length > 0)) return false
       return true
     })
-  }, [authors, consulta, estadoAutor, obrasPor])
+  }, [authors, consulta, estadoAutor, obrasPor, titulosPor])
   const letrasConAutor = useMemo(() => new Set(candidatos.map(a => inicialDe(a.name))), [candidatos])
   // Orden alfabético por apellido (como en una biblioteca)
   const visibles = useMemo(() => candidatos
@@ -617,7 +624,7 @@ export default function AuthorsPage() {
         <input
           type="search"
           className="authors-search"
-          placeholder="Buscar autor por nombre o apellido…"
+          placeholder="Buscar por autor o por título de un libro…"
           value={consulta}
           onChange={e => setConsulta(e.target.value)}
         />
@@ -675,6 +682,12 @@ export default function AuthorsPage() {
                 </div>
                 <div className="author-item-info">
                   <span className="author-item-name">{author.name}</span>
+                  {consulta.trim() && (() => {
+                    const q = sinTildes(consulta).trim().split(/\s+/).filter(Boolean)
+                    if (q.every(w => sinTildes(author.name).includes(w))) return null
+                    const hit = (titulosPor[author.name] || []).find(x => q.every(w => x.n.includes(w)))
+                    return hit ? <span className="author-item-count">Encontrado por: «{hit.t}»</span> : null
+                  })()}
                   <span className="author-item-count">
                     {(() => {
                       // Mismo recuento que la ficha del autor: analizados + no analizados (sin ediciones extranjeras ni antologías)

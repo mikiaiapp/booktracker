@@ -59,7 +59,8 @@ async def init_global_db():
             ("verification_token", "TEXT"),
             ("reset_token", "TEXT"),
             ("reset_expires", "DATETIME"),
-            ("shortcut_token", "TEXT")
+            ("shortcut_token", "TEXT"),
+            ("notif_prefs", "TEXT")
         ]
         for col_name, col_type in cols:
             try: 

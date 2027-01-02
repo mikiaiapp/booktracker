@@ -42,3 +42,5 @@ class User(Base):
     tts_speed = Column(String, default="1.0", nullable=True)
     # Clave del atajo del iPhone: solo sirve para subir libros
     shortcut_token = Column(String, nullable=True, index=True)
+    # Avisos propios: JSON {"eventos": {evento: {"app": bool, "webhook": bool}}, "webhook_url": str}
+    notif_prefs = Column(Text, nullable=True)

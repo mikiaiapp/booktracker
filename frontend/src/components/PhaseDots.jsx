@@ -54,13 +54,16 @@ export function phaseStates(book, phase, pct = 0) {
 
 const TEXT = { done: 'completado', doing: 'en curso', todo: 'sin empezar' }
 
-export default function PhaseDots({ book, phase, pct, labels = false, small = false }) {
+export default function PhaseDots({ book, phase, pct, labels = false, small = false, onPhase = null }) {
   const states = phaseStates(book, phase, pct)
   return (
     <div className={`phase-dots ${small ? 'small' : ''} ${labels ? 'with-labels' : ''}`} role="list" aria-label="Apartados del libro">
       {PHASES.map((p, i) => (
         <div key={p.key} className="phase-dot-item" role="listitem" title={`${p.label}: ${TEXT[states[i]]}`}>
-          <span className={`phase-ball ${states[i]}`} />
+          {onPhase ? (
+            <button type="button" className={`phase-ball phase-ball-btn ${states[i]}`} aria-label={`Rehacer ${p.label}`}
+              onClick={(e) => { e.preventDefault(); e.stopPropagation(); onPhase(p, states[i]) }} />
+          ) : <span className={`phase-ball ${states[i]}`} />}
           {labels && <span className="phase-ball-label">{p.label}</span>}
         </div>
       ))}

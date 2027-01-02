@@ -33,7 +33,15 @@ function SingleUpload() {
     if (!file) return
     setState('uploading'); setProgress(0)
     try {
-      const { data } = await booksAPI.upload(file, setProgress)
+      let data
+      try {
+        ({ data } = await booksAPI.upload(file, setProgress))
+      } catch (err) {
+        if (err.response?.status === 409 && window.confirm(`${err.response.data?.detail}\n\n¿Subirlo igualmente (gastará cuota de IA)?`)) {
+          setProgress(0)
+          ;({ data } = await booksAPI.upload(file, setProgress, true))
+        } else throw err
+      }
       setState('done')
       toast.success('Libro subido. La identificación ha comenzado.')
       setTimeout(() => navigate(`/book/${data.id}`), 1200)
