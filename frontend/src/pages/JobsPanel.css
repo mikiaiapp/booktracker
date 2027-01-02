@@ -39,3 +39,6 @@
 .job-cola-lista li { display: flex; justify-content: space-between; gap: 0.6rem; padding: 0.4rem 0; border-bottom: 1px solid rgba(0,0,0,0.07); font-size: 0.92rem; }
 .job-detalles { margin: 0.3rem 0 0.6rem; font-size: 0.85rem; }
 .job-detalles summary { cursor: pointer; opacity: 0.75; }
+
+.job-num-sec { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: #c9a96e; color: #fff; font-size: 0.8rem; margin-right: 0.4rem; font-family: inherit; }
+.job-sec-nota { font-size: 0.75rem; font-weight: 400; opacity: 0.65; margin-left: 0.3rem; }

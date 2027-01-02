@@ -17,6 +17,7 @@ function Barra({ hecho, total, etiqueta }) {
 
 function Estado({ estado }) {
   if (estado === 'terminado') return <span className="job-pill ok"><CheckCircle2 size={13} /> Terminado</span>
+  if (estado === 'interrumpido') return <span className="job-pill wait"><PauseCircle size={13} /> Interrumpido</span>
   if (estado === 'esperando cuota') return <span className="job-pill wait"><PauseCircle size={13} /> Esperando cuota</span>
   if (estado === 'ejecutando') return <span className="job-pill run"><Loader2 size={13} className="spin" /> En marcha</span>
   return <span className="job-pill idle"><Clock size={13} /> En cola</span>
@@ -41,7 +42,7 @@ export default function JobsPanel() {
   const relanzar = async () => {
     try {
       const { data } = await analysisAPI.relanzarCola()
-      alert(`Encolados ${data.encolados} libros. ${data.activo ? 'Ya hay uno en marcha.' : 'Aún no hay ninguno en marcha.'} En espera: ${data.en_espera}.`)
+      alert(`Encolados ${data.encolados} libros.${data.relanzados?.length ? ` Pasadas relanzadas: ${data.relanzados.join(', ')}.` : ''} ${data.activo ? 'Ya hay uno en marcha.' : 'Aún no hay ninguno en marcha.'} En espera: ${data.en_espera}.`)
     } catch { alert('No se pudo relanzar la cola.') }
   }
 
@@ -74,7 +75,7 @@ export default function JobsPanel() {
 
       {/* 1 · Lo que se está haciendo AHORA */}
       <section className="job-card">
-        <h3>Haciendo ahora</h3>
+        <h3><span className="job-num-sec">1</span> Haciendo ahora <span className="job-sec-nota">(lo único que el worker ejecuta de verdad)</span></h3>
         {ahora.length === 0
           ? <p className="job-nota">Nada en ejecución en este momento.</p>
           : ahora.map((t, i) => t.libro
@@ -104,14 +105,16 @@ export default function JobsPanel() {
 
       {/* 2 · Lo que viene después, en orden */}
       <section className="job-card">
-        <h3>En cola · lo siguiente</h3>
+        <h3><span className="job-num-sec">2</span> En cola <span className="job-sec-nota">(lo siguiente, por orden)</span></h3>
         <ol className="job-cola-lista">
           {colaEsperaWorker && <li><span>{cola.activo.titulo} · {PASOS[cola.activo.fase] || 'Resúmenes'}</span><span className="job-pill idle">Siguiente</span></li>}
           {cola.esperando.map((t, i) => <li key={i}><span>{t}</span><span className="job-num">#{i + 1 + (colaEsperaWorker ? 1 : 0)}</span></li>)}
           {cola.n_esperando > cola.esperando.length && <li><span className="job-nota">… y {cola.n_esperando - cola.esperando.length} libros más</span></li>}
-          {trabajos.filter(t => t.estado === 'en cola').map(t => <li key={t.id}><span>{t.nombre}</span><Estado estado={t.estado} /></li>)}
+          {trabajos.filter(t => ['en cola', 'interrumpido'].includes(t.estado)).map(t => (
+            <li key={t.id}><span>{t.nombre}{t.estado === 'interrumpido' ? <span className="job-nota"> · sin actividad desde las {t.actualizado}; se vuelve a lanzar con «Relanzar la cola ahora»</span> : ''}</span><Estado estado={t.estado} /></li>
+          ))}
         </ol>
-        {!colaEsperaWorker && cola.n_esperando === 0 && !trabajos.some(t => t.estado === 'en cola') && <p className="job-nota">No hay nada esperando turno.</p>}
+        {!colaEsperaWorker && cola.n_esperando === 0 && !trabajos.some(t => ['en cola', 'interrumpido'].includes(t.estado)) && <p className="job-nota">No hay nada esperando turno.</p>}
         {cola.pausada && <p className="job-wait">La cola está pausada.</p>}
 
         <h4 className="job-sub">Formato nuevo de los resúmenes</h4>
@@ -143,7 +146,7 @@ export default function JobsPanel() {
       </section>
 
       <section className="job-card">
-        <h3>Autores</h3>
+        <h3><span className="job-num-sec">3</span> Datos de autores <span className="job-sec-nota">(resultado acumulado, no lo que se hace ahora)</span></h3>
         <Barra hecho={a.ed_idioma} total={a.ed_isbn} etiqueta="Idioma de las ediciones conocido" />
         <Barra hecho={a.limpias} total={a.obras} etiqueta="Bibliografías limpiadas con la IA (repetidos y traducciones)" />
         <Barra hecho={a.con_foto} total={a.autores} etiqueta="Autores con foto" />
@@ -154,9 +157,9 @@ export default function JobsPanel() {
       </section>
 
       <section className="job-card">
-        <h3>Pasadas en segundo plano</h3>
-        {trabajos.length === 0 && <p className="job-nota">Ninguna pasada registrada todavía. Se lanzan con «Noche de trabajo» o al abrir Autores.</p>}
-        {trabajos.map(t => (
+        <h3><span className="job-num-sec">4</span> Historial de pasadas <span className="job-sec-nota">(terminadas o esperando cuota)</span></h3>
+        {trabajos.filter(t => !['ejecutando', 'en cola', 'interrumpido'].includes(t.estado)).length === 0 && <p className="job-nota">Ninguna pasada terminada todavía.</p>}
+        {trabajos.filter(t => !['ejecutando', 'en cola', 'interrumpido'].includes(t.estado)).map(t => (
           <div key={t.id} className="job-row">
             <div className="job-row-top"><strong>{t.nombre}</strong><Estado estado={t.estado} /></div>
             <p className="job-nota">{t.detalle}{t.estado === 'esperando cuota' && t.reintento ? ` · próximo intento sobre las ${t.reintento}` : ''}{t.actualizado ? ` · actualizado a las ${t.actualizado}` : ''}</p>

@@ -384,6 +384,28 @@ async def resummarize_all(
     return {"status": "ok", "restyle": restyle, "autores": autores, "arreglo_autores": True, "rehacer": rehacer, "completar": completar, "enqueued": autores + rehacer + completar}
 
 
+async def _worker_info() -> dict:
+    """Qué tiene el worker de Celery ejecutando y esperando (hay un solo hueco)."""
+    w = {"vivo": False, "activas": [], "reservadas": 0, "reservadas_nombres": []}
+    try:
+        from app.workers.celery_app import celery_app
+        def _insp():
+            i = celery_app.control.inspect(timeout=2)
+            return i.ping(), i.active(), i.reserved()
+        ping, act, res = await asyncio.to_thread(_insp)
+        w["vivo"] = bool(ping)
+        for tareas in (act or {}).values():
+            for t in tareas:
+                desde = t.get("time_start")
+                w["activas"].append({"nombre": t.get("name", ""), "minutos": int((time.time() - desde) / 60) if desde else None})
+        for tareas in (res or {}).values():
+            w["reservadas_nombres"] += [t.get("name", "") for t in tareas]
+        w["reservadas"] = len(w["reservadas_nombres"])
+    except Exception as e:
+        w["error"] = type(e).__name__
+    return w
+
+
 @router.get("/jobs")
 async def jobs_panel(
     response: Response,
@@ -463,21 +485,14 @@ async def jobs_panel(
                          "reintento": hora_local(d["reintento_ts"]) if d.get("reintento_ts") else None,
                          "reintentos": d.get("reintentos")})
     # Diagnóstico del worker (hay un solo hueco: una tarea larga deja esperando a las demás)
-    worker = {"vivo": False, "activas": [], "reservadas": 0}
-    try:
-        from app.workers.celery_app import celery_app
-        def _insp():
-            i = celery_app.control.inspect(timeout=2)
-            return i.ping(), i.active(), i.reserved()
-        ping, act, res = await asyncio.to_thread(_insp)
-        worker["vivo"] = bool(ping)
-        for tareas in (act or {}).values():
-            for t in tareas:
-                desde = t.get("time_start")
-                worker["activas"].append({"nombre": t.get("name", ""), "minutos": int((time.time() - desde) / 60) if desde else None})
-        worker["reservadas"] = sum(len(v) for v in (res or {}).values())
-    except Exception as e:
-        worker["error"] = type(e).__name__
+    worker = await _worker_info()
+    # Lo que el registro dice que está «en marcha» o «en cola» pero el worker no tiene ni ejecutando ni esperando, quedó interrumpido
+    # (un reinicio, un fallo): se enseña como tal en vez de fingir que trabaja.
+    tareas_de = {"fix_authors": "fix_authors_task", "fill_years": "fill_years_task"}
+    vivas = {t["nombre"] for t in worker["activas"]} | set(worker.get("reservadas_nombres", []))
+    for t in trabajos:
+        if worker["vivo"] and t["estado"] in ("ejecutando", "en cola") and tareas_de.get(t["id"]) not in vivas:
+            t["estado"] = "interrumpido"
     return {"ia": ia, "cola": cola, "resumenes": resumenes, "autores": a, "trabajos": trabajos, "worker": worker, "ahora": hora_local()}
 
 
@@ -487,8 +502,23 @@ async def relanzar_cola(current_user: User = Depends(get_current_user), db: Asyn
     from app.workers.queue_manager import get_state, resume
     resume(current_user.id)
     n = await _encolar_restyle(current_user.id, db)
+    # Pasadas de autores que el registro da por «en marcha» pero el worker no tiene: se vuelven a lanzar
+    relanzados = []
+    w = await _worker_info()
+    if w["vivo"]:
+        from app.workers.queue_manager import jobs_all
+        from app.workers.tasks import fix_authors_task, fill_years_task
+        vivas = {t["nombre"] for t in w["activas"]} | set(w["reservadas_nombres"])
+        for nombre, d in (jobs_all(current_user.id) or {}).items():
+            if d.get("estado") in ("ejecutando", "en cola"):
+                if nombre == "fix_authors" and "fix_authors_task" not in vivas:
+                    fix_authors_task.apply_async(args=[current_user.id])
+                    relanzados.append(nombre)
+                elif nombre == "fill_years" and "fill_years_task" not in vivas:
+                    fill_years_task.delay(current_user.id)
+                    relanzados.append(nombre)
     st = get_state(current_user.id) or {}
-    return {"encolados": n, "activo": bool(st.get("active")), "en_espera": len(st.get("queue") or [])}
+    return {"encolados": n, "relanzados": relanzados, "activo": bool(st.get("active")), "en_espera": len(st.get("queue") or [])}
 
 
 @router.post("/fill-years")
