@@ -277,15 +277,27 @@ async def resummarize_all(
             except Exception as e:
                 print(f"[NOCHE] Estado de «{b.title}»: {e}")
 
-    # 1) Autores: un libro por autor, con biografía y bibliografía nuevas
-    vistos, autores = set(), 0
+    # 1) Autores con problemas (un libro por autor): sin biografía o muy corta, bibliografía sin unificar o desmesurada
+    #    (más de 120 obras: suele ser un autor clásico con cientos de ediciones), o sin apenas años y portadas
+    def _problema(libros_autor):
+        bio = max((len(x.author_bio or "") for x in libros_autor), default=0)
+        bib = max((x.author_bibliography or [] for x in libros_autor), key=len, default=[])
+        bib = [e for e in bib if isinstance(e, dict)]
+        sin_unificar = any(not e.get("rc") for e in bib)
+        con_datos = sum(1 for e in bib if e.get("year") and e.get("cover_url"))
+        return bio < 1000 or sin_unificar or len(bib) > 120 or (bib and con_datos / len(bib) < 0.3)
+
+    por_autor = {}
     for b in propios:
         a = (b.author or "").strip().lower()
-        if not a or a in vistos:
-            continue
-        vistos.add(a)
-        q_enqueue(current_user.id, b.id, f"Autor: {b.author}", phases=["7f"], force=False)
-        autores += 1
+        if a:
+            por_autor.setdefault(a, []).append(b)
+    autores = 0
+    for a, libros_autor in por_autor.items():
+        if _problema(libros_autor):
+            b0 = libros_autor[0]
+            q_enqueue(current_user.id, b0.id, f"Autor: {b0.author}", phases=["7f"], force=False)
+            autores += 1
 
     # 2) Resúmenes. Un libro con capítulos pendientes REANUDA (solo esos: los ya hechos son del estilo nuevo, porque al rehacer
     #    se reinician todos y se van rehaciendo); uno sin ninguno pendiente y con solo resúmenes antiguos se rehace entero.
