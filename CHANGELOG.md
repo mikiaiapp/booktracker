@@ -30,6 +30,10 @@
 ### 🔒 Archivos con DRM o texto ilegible
 - Al detectar la estructura, el análisis **comprueba si el archivo tiene DRM** (EPUB con `rights.xml` o capítulos/imágenes cifrados; PDF con contraseña) **o si el texto extraído es ilegible** (menos del 70 % de letras), y se detiene con un mensaje claro («Sube una copia sin DRM») en lugar de resumir basura y gastar cuota de IA. La ofuscación de fuentes del EPUB no cuenta como DRM. No se intenta quitar ninguna protección.
 
+### 📱 Ajustes con desplegable
+- En el móvil los apartados de Ajustes (Cuenta y seguridad · Inteligencia artificial · Trabajos) son un **desplegable** (las pestañas no cabían y la tercera quedaba oculta); en pantalla grande siguen las pestañas.
+- Las migraciones únicas tras un despliegue (re-encolar el formato nuevo de los resúmenes, relanzar el arreglo de autores) se lanzan también **al abrir Ajustes → Trabajos**, no solo al abrir la biblioteca.
+
 ### 📊 Ajustes → Trabajos
 - Nueva pestaña **Trabajos** en Ajustes (se actualiza cada 5 s): **¿hay cuota de IA?** (y, si no, a qué hora se reintenta), la **cola de análisis** (libro activo, fase, modelo y los que esperan), el avance de los **resúmenes en el formato nuevo** y del **arreglo de autores** (idioma de las ediciones, bibliografías limpiadas, fotos, biografías, carátulas y sinopsis), y el estado de cada **pasada en segundo plano** (en cola, en marcha, esperando cuota, terminada). Endpoint `GET /api/analysis/jobs`.
 - Las pasadas sueltas (`fix_authors`, `fill_years`) guardan su estado en Redis y **se retoman solas tras un reinicio** (antes se perdían); el modo «rehacer al formato nuevo» también se retoma como tal (`aphases`).

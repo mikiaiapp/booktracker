@@ -18,3 +18,17 @@
   .settings-page { padding: 4.5rem 1rem 6rem; }
   .settings-logout { width: 100%; }
 }
+
+/* Apartados de Ajustes: desplegable en el móvil, pestañas en pantalla grande */
+.settings-select-wrap { display: none; margin: 1rem 0; }
+.settings-select {
+  width: 100%; box-sizing: border-box; padding: 0.85rem 1rem; font-size: 16px; font-weight: 500;
+  border: 1.5px solid var(--paper-dark, #ede6d6); border-radius: 12px; background: white; color: #0d0d0d;
+  appearance: none; -webkit-appearance: none;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23c9a96e' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
+  background-repeat: no-repeat; background-position: right 1rem center;
+}
+@media (max-width: 700px) {
+  .settings-select-wrap { display: block; }
+  .settings-tabs { display: none !important; }
+}

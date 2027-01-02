@@ -45,6 +45,14 @@ export default function SettingsPage() {
         </button>
       </div>
 
+      {/* Móvil: desplegable (las tres pestañas no caben en una fila) */}
+      <div className="settings-select-wrap">
+        <select className="settings-select" value={tab} aria-label="Apartado de Ajustes"
+                onChange={e => setParams(e.target.value === 'cuenta' ? {} : { tab: e.target.value }, { replace: true })}>
+          {TABS.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+        </select>
+      </div>
+
       <div className="settings-tabs" role="tablist">
         {TABS.map(t => (
           <button key={t.id} role="tab" aria-selected={tab === t.id}

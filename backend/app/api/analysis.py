@@ -356,6 +356,7 @@ async def jobs_panel(
 ):
     """Estado de los trabajos en segundo plano, para Ajustes → Trabajos: IA (¿hay cuota?), cola, resúmenes al formato nuevo y autores."""
     response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    await _migraciones(current_user, db)
     import json as _json
     from app.workers.queue_manager import get_state, jobs_all, cuota_hasta
     from app.core.timeutil import hora_local
@@ -469,6 +470,33 @@ async def repair_all_events(
 
 # ── Queue Management ──────────────────────────────────────────
 
+async def _migraciones(current_user, db):
+    """Migraciones únicas tras un despliegue (cada una con su clave en Redis). Se llama al consultar la cola y al abrir Ajustes → Trabajos."""
+    from app.workers.queue_manager import get_state
+    # Migración única (pedida por Miki el 2/1/2027): rehacer al formato nuevo («Apunte» final) los resúmenes antiguos. Se lanza sola la
+    # primera vez que se abre la app tras el despliegue; después ya no se repite.
+    try:
+        from app.workers.queue_manager import _r as _rr
+        if _rr().set(f"btq:{current_user.id}:migr:apunte_v3", "1", nx=True):
+            n = await _encolar_restyle(current_user.id, db)
+            print(f"[MIGRACIÓN] Formato «Apunte»: {n} libros en cola")
+    except Exception as e:
+        print(f"[MIGRACIÓN] {e}")
+
+    # Migración única: la pasada de «arreglar autores» que estuviera en marcha se pierde al reiniciar el servicio (el despliegue de
+    # los Trabajos); se relanza una vez. Es idempotente: retoma lo que falte (idiomas, IA, carátulas).
+    try:
+        from app.workers.queue_manager import _r as _r2, job_set as _js2
+        if _r2().set(f"btq:{current_user.id}:migr:autores_v2", "1", nx=True):
+            from app.workers.tasks import fix_authors_task as _fa, fill_years_task as _fy
+            _js2(current_user.id, "fix_authors", "en cola", "Relanzado tras el despliegue")
+            _js2(current_user.id, "fill_years", "en cola", "Se ejecuta al terminar el arreglo de autores")
+            _fa.apply_async(args=[current_user.id], link=_fy.si(current_user.id))
+            print("[MIGRACIÓN] Arreglo de autores relanzado")
+    except Exception as e:
+        print(f"[MIGRACIÓN] autores: {e}")
+
+
 @router.get("/queue")
 async def get_queue_state(
     response: Response,
@@ -488,29 +516,8 @@ async def get_queue_state(
             on_done(current_user.id, active_id)
             state = get_state(current_user.id) # Refrescar estado tras limpieza
 
-    # Migración única (pedida por Miki el 2/1/2027): rehacer al formato nuevo («Apunte» final) los resúmenes antiguos. Se lanza sola la
-    # primera vez que se abre la app tras el despliegue; después ya no se repite.
-    try:
-        from app.workers.queue_manager import _r as _rr
-        if _rr().set(f"btq:{current_user.id}:migr:apunte_v2", "1", nx=True):
-            n = await _encolar_restyle(current_user.id, db)
-            print(f"[MIGRACIÓN] Formato «Apunte»: {n} libros en cola")
-            state = get_state(current_user.id)
-    except Exception as e:
-        print(f"[MIGRACIÓN] {e}")
-
-    # Migración única: la pasada de «arreglar autores» que estuviera en marcha se pierde al reiniciar el servicio (el despliegue de
-    # los Trabajos); se relanza una vez. Es idempotente: retoma lo que falte (idiomas, IA, carátulas).
-    try:
-        from app.workers.queue_manager import _r as _r2, job_set as _js2
-        if _r2().set(f"btq:{current_user.id}:migr:autores_v2", "1", nx=True):
-            from app.workers.tasks import fix_authors_task as _fa, fill_years_task as _fy
-            _js2(current_user.id, "fix_authors", "en cola", "Relanzado tras el despliegue")
-            _js2(current_user.id, "fill_years", "en cola", "Se ejecuta al terminar el arreglo de autores")
-            _fa.apply_async(args=[current_user.id], link=_fy.si(current_user.id))
-            print("[MIGRACIÓN] Arreglo de autores relanzado")
-    except Exception as e:
-        print(f"[MIGRACIÓN] autores: {e}")
+    await _migraciones(current_user, db)
+    state = get_state(current_user.id)
 
     # Regla: un libro «en proceso» SIEMPRE está en la cola (activo o esperando). Si no lo está (reinicios, cola perdida…), quedó
     # huérfano y se vuelve a encolar enseguida. Como mucho una comprobación cada 30 s y un reintento por libro cada 30 min.
