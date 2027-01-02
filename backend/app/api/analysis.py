@@ -522,6 +522,19 @@ async def _migraciones(current_user, db):
     except Exception as e:
         print(f"[MIGRACIÓN] {e}")
 
+    # Autorreparación: si la cola está parada (ni libro activo ni esperando, ni pausada ni sin cuota) y quedan resúmenes sin «Apunte»,
+    # se vuelven a encolar. Antes solo se hacía una vez tras el despliegue y, si la cola se vaciaba por un reinicio, quedaba parada.
+    try:
+        from app.workers.queue_manager import _r as _r3, cuota_hasta
+        st0 = get_state(current_user.id) or {}
+        if (not st0.get("active") and not st0.get("queue") and not st0.get("paused") and not cuota_hasta(current_user.id)
+                and _r3().set(f"btq:{current_user.id}:restyle_check", "1", nx=True, ex=300)):
+            n = await _encolar_restyle(current_user.id, db)
+            if n:
+                print(f"[COLA] Cola parada con resúmenes por hacer: {n} libros vuelven a la cola")
+    except Exception as e:
+        print(f"[COLA] Autorreparación del formato nuevo: {e}")
+
     # Migración única: la pasada de «arreglar autores» que estuviera en marcha se pierde al reiniciar el servicio (el despliegue de
     # los Trabajos); se relanza una vez. Es idempotente: retoma lo que falte (idiomas, IA, carátulas).
     try:

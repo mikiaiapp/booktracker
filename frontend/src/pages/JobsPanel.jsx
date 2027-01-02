@@ -60,7 +60,11 @@ export default function JobsPanel() {
         {cola.activo
           ? <p><strong>{cola.activo.titulo}</strong>{PASOS[cola.activo.fase] ? ` · ${PASOS[cola.activo.fase]}` : ''}<br />
               <span className="job-nota">{cola.activo.mensaje}{cola.activo.modelo ? ` · ${cola.activo.modelo}` : ''}</span></p>
-          : <p className="job-nota">La cola está parada: no hay ningún libro en marcha.</p>}
+          : <p className="job-nota">
+              {resumenes.viejos > 0 && !cola.pausada && ia.con_cuota
+                ? 'La cola está vacía y quedan resúmenes por hacer: se vuelve a llenar sola en unos minutos (si no se hace, entra de nuevo en Biblioteca).'
+                : 'La cola está parada: no hay ningún libro en marcha.'}
+            </p>}
         {cola.pausada && <p className="job-wait">La cola está pausada.</p>}
 
         <h4 className="job-sub">Progreso</h4>
