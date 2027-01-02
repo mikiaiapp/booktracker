@@ -14,6 +14,7 @@ from app.services.ai_analyzer import (
 )
 from app.services.tts_service import synthesize_podcast
 from app.core.config import settings
+from app.core.timeutil import hora_local
 
 # --- Helpers de Estado ---
 
@@ -183,7 +184,10 @@ def _run_phase(task, phase: str, user_id: str, book_id: str, coro_fn):
     try:
         return run_async(coro_fn())
     except QuotaRetry as qr:
-        update_progress(user_id, book_id, phase, None, qr.message.replace("Sin IA disponible: ", ""), model="Agotado")
+        # La hora de reintento del aviso es la REAL: la espera efectiva (creciente) puede ser mayor que la de la cuota
+        espera = max(int(qr.wait_seconds), min(1800, 120 * (task.request.retries + 1)))
+        msg = re.sub(r"\s*Reintento a las \d\d:\d\d", "", qr.message.replace("Sin IA disponible: ", "")).rstrip(". ")
+        update_progress(user_id, book_id, phase, None, f"{msg}. Reintento a las {hora_local(time.time() + espera)}", model="Agotado")
         if task.request.retries >= MAX_QUOTA_RETRIES:
             async def _giveup():
                 async for db in get_user_db(user_id):
@@ -191,7 +195,6 @@ def _run_phase(task, phase: str, user_id: str, book_id: str, coro_fn):
             return run_async(_giveup())
         # Espera creciente (2, 4, 6… hasta 30 min): con esperas cortas, 60 reintentos se agotaban en una hora y la fase
         # se daba por fallida en mitad de la noche
-        espera = max(int(qr.wait_seconds), min(1800, 120 * (task.request.retries + 1)))
         print(f"[WORKER] Reintentando {phase} en {espera}s por cuota (reintento {task.request.retries + 1}).")
         raise task.retry(exc=qr, countdown=espera, max_retries=MAX_QUOTA_RETRIES)
 
@@ -530,7 +533,7 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                 await db.commit()
                 if unanswered:
                     raise QuotaRetry(f"Sin respuesta de la IA en {unanswered} capítulos: fase en pausa, reintento a las "
-                                     f"{time.strftime('%H:%M', time.localtime(time.time() + 900))}", 900)
+                                     f"{hora_local(time.time() + 900)}", 900)
                 await _finalize_book_status(db, book)
                 if chain:
                     await _dispatch_next(db, user_id, book_id)

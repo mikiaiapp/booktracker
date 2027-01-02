@@ -416,7 +416,8 @@ async def _call_ai(system: str, user: str, max_tokens: int = 2000, is_fast_task:
 
     if waits:
         wait = int(min(waits)) + 5
-        hora = time.strftime('%H:%M', time.localtime(time.time() + wait))
+        from app.core.timeutil import hora_local
+        hora = hora_local(time.time() + wait)
         raise AIQuotaError(f"Sin IA disponible: cuota agotada en todos los modelos. Reintento a las {hora}", wait)
     raise AIError(f"La IA no pudo responder ({last_err or 'sin detalle'})")
 

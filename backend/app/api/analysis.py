@@ -712,7 +712,8 @@ async def tts_status(current_user: User = Depends(get_current_user)):
     for eng in ("gemini", "openai"):
         t = tts_blocked_until(eng)
         if t:
-            out[eng] = {"hasta": time.strftime("%H:%M", time.localtime(t))}
+            from app.core.timeutil import hora_local
+            out[eng] = {"hasta": hora_local(t)}
     return {"agotado": out}
 
 

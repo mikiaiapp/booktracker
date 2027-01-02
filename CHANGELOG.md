@@ -13,6 +13,9 @@
 ### 🔈 Qué libro suena
 - **Altavoz intermitente sobre la portada** del libro que está sonando (lecturas o podcast) en la biblioteca, incluso si estás en otra pantalla (`utils/nowPlaying.js`, `utils/audioHost.js`).
 
+### 🕘 Hora correcta en los avisos
+- «Reintento a las 08:30» salía en UTC (el servidor) y no en tu hora: ahora todos los avisos (cuota de IA, cuota de voz) usan la hora de España (`APP_TZ`, por defecto Europe/Madrid), y el aviso de la cola muestra la hora del reintento real (la espera efectiva crece con los reintentos). Dependencia nueva: `tzdata`.
+
 ### 🔢 Contador de la cola
 - El número del botón de la cola (biblioteca) cuenta lo mismo que el panel: el libro activo, los de la cola y los que figuran «en proceso» sin estar en ella, sin repetir. Antes usaba el mayor de dos cuentas y podía decir 1 cuando el panel mostraba 2.
 

@@ -147,3 +147,14 @@ class TestMicrosoftYCuota(unittest.TestCase):
         T.tts_block("gemini", 60)
         self.assertGreater(T.tts_blocked_until("gemini"), 0)
         T._TTS_BLOCK.clear()
+
+
+class TestHoraLocal(unittest.TestCase):
+    def test_hora_de_madrid_no_utc(self):
+        from app.core.timeutil import hora_local
+        import datetime
+        # 2027-01-02 08:30 UTC = 09:30 en Madrid (invierno); 2027-07-02 08:30 UTC = 10:30 (verano)
+        inv = datetime.datetime(2027, 1, 2, 8, 30, tzinfo=datetime.timezone.utc).timestamp()
+        ver = datetime.datetime(2027, 7, 2, 8, 30, tzinfo=datetime.timezone.utc).timestamp()
+        self.assertEqual(hora_local(inv), "09:30")
+        self.assertEqual(hora_local(ver), "10:30")
