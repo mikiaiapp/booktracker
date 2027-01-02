@@ -373,6 +373,9 @@ def recover_all() -> int:
         if aph and str(aph[0]) == "3r":        # rehacer al formato nuevo: se retoma con el mismo modo, no como análisis normal
             from app.workers.tasks import process_book_phase3
             process_book_phase3.delay(uid, book_id, chain=True, force=True, restyle=True)
+        elif aph and str(aph[0]) in ("7", "7f"):   # fase de autor (foto, biografía, bibliografía): se retoma igual, no como análisis completo
+            from app.workers.tasks import process_book_phase7
+            process_book_phase7.delay(uid, book_id, force_bio=str(aph[0]) == "7f")
         else:
             resume_book_task.delay(uid, book_id)
         n += 1

@@ -55,3 +55,5 @@
 .job-anillo-texto strong { font-size: 1.15rem; }
 .job-anillo-texto span { font-size: 0.65rem; opacity: 0.6; }
 .job-ahora-info p { margin: 0.2rem 0; }
+
+.job-etiqueta { display: inline-block; font-size: 0.62rem; letter-spacing: 0.06em; padding: 0.1rem 0.4rem; margin-right: 0.4rem; border-radius: 4px; background: #c9a96e; color: #fff; vertical-align: middle; }

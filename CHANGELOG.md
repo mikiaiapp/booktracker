@@ -5,6 +5,7 @@
 ## [2.14.0] - 2027-01-02
 
 ### 🔧 Cola del formato nuevo
+- Trabajos muestra el nombre del autor (etiqueta AUTOR) cuando la fase de autor corre a través de un libro, y tras un reinicio se retoma la fase de autor en curso.
 - Migración única `autores_v3`: encola la fase de autor (foto y biografía) de los autores a los que les falta alguna y deja la limpieza de bibliografías con IA para cuando la cola de libros esté vacía.
 - Corrección: las pasadas de autores ya no se reprograman con espera (bloqueaban la cola de libros); terminan y se relanzan solas cuando la cola de libros se vacía.
 - Orden de trabajo de más rápido a más lento: primero los libros (menos capítulos pendientes antes) y las pasadas de autores al final, cuando la cola de libros esté vacía. Trabajos con anillo de progreso, minutos estimados por libro y ritmo.

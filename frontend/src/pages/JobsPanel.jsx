@@ -106,7 +106,7 @@ export default function JobsPanel() {
                   <div key={i} className="job-ahora-bloque job-ahora-grande">
                     <Anillo pct={a.pct} centro={`${a.pct}%`} sub="del libro" />
                     <div className="job-ahora-info">
-                      <p className="job-ahora"><span className={`job-pulso ${parado ? 'espera' : ''}`} /><strong>{a.titulo}</strong></p>
+                      <p className="job-ahora"><span className={`job-pulso ${parado ? 'espera' : ''}`} />{a.fase === 'phase7' && <span className="job-etiqueta">AUTOR</span>}<strong>{a.titulo}</strong></p>
                       <p className="job-nota">{PASOS[a.fase] ? `${PASOS[a.fase]} · ` : ''}{a.mensaje}{a.modelo ? ` · ${a.modelo}` : ''}{a.detalle ? ` · ${a.detalle}` : ''}</p>
                       {faltaActivo != null && <p className="job-nota">Quedan <strong>{faltaActivo}</strong> capítulos por completar en este libro (~{minutosDe(faltaActivo)} min).</p>}
                     </div>
@@ -140,7 +140,7 @@ export default function JobsPanel() {
             const f = resumenes.por_libro.find(l => t.startsWith(l.titulo))?.faltan
             return (
               <li key={i}>
-                <span>{t.replace(' · rehacer resúmenes', '')}
+                <span>{/foto y biograf/i.test(t) && <span className="job-etiqueta">AUTOR</span>}{t.replace(' · rehacer resúmenes', '')}
                   {f != null && <span className="job-nota"> · {f} capítulos · ~{minutosDe(f)} min</span>}
                 </span>
                 <span className="job-num">#{i + 1 + (colaEsperaWorker ? 1 : 0)}</span>

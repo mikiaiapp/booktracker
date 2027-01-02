@@ -436,11 +436,14 @@ async def jobs_panel(
     activo = None
     if st.get("active"):
         inf = (st.get("infos") or {}).get(st["active"]) or {}
-        activo = {"titulo": titulos.get(st["active"], inf.get("title", "")), "fase": inf.get("phase"), "mensaje": inf.get("msg"),
+        # los trabajos con título propio («Autor · foto y biografía», «Libro · rehacer resúmenes») se muestran con él, no con el del libro
+        t_prop = inf.get("title", "")
+        activo = {"titulo": t_prop if " · " in t_prop and "rehacer res" not in t_prop else titulos.get(st["active"], t_prop), "fase": inf.get("phase"), "mensaje": inf.get("msg"),
                   "modelo": inf.get("model"), "detalle": inf.get("detail"),
                   "pct": int(float(inf.get("pct") or 0)), "hace_seg": int(time.time() - float(inf.get("ts") or time.time()))}
     cola = {"pausada": bool(st.get("paused")), "activo": activo,
-            "esperando": [titulos.get(e.get("book_id"), e.get("title", "")) for e in (st.get("queue") or [])][:8],
+            "esperando": [(e.get("title") if " · " in (e.get("title") or "") and "rehacer res" not in e.get("title", "") else titulos.get(e.get("book_id"), e.get("title", "")))
+                          for e in (st.get("queue") or [])][:8],
             "n_esperando": len(st.get("queue") or [])}
 
     # Resúmenes al formato nuevo («Apunte» al final)
