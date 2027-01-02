@@ -13,6 +13,10 @@
 ### 🔈 Qué libro suena
 - **Altavoz intermitente sobre la portada** del libro que está sonando (lecturas o podcast) en la biblioteca, incluso si estás en otra pantalla (`utils/nowPlaying.js`, `utils/audioHost.js`).
 
+### 🌙 Noche de trabajo y cola
+- **Corregido: la cola perdía los libros anteriores.** Al forzar un libro se liberaba el hueco del que estaba trabajando, así que se lanzaban en paralelo sin que la cola los recordara (solo se veía el último). Ahora solo se libera el hueco si es el mismo libro; los demás esperan su turno.
+- **«Noche de trabajo: rehacer todo»** (Ajustes → IA): pone en la cola, uno tras otro, la biografía y bibliografía de cada autor y los resúmenes de capítulos de cada libro (los ya rehechos solo completan lo pendiente; se reconocen porque llevan «Apunte»). Sin cuota de IA, la cola espera y sigue sola. Recalcula el estado de los libros que se quedaron en «queued» sin estarlo.
+
 ### 🧭 Estado real de un libro
 - **Un libro con capítulos sin resumir ya no sale «Analizado»**: la biblioteca calcula la fase de resúmenes con los capítulos reales (antes bastaba con que hubiera capítulos). Sale «A medias», y mientras esté en la cola, **«En curso…»** o **«⏸ En pausa · cuota»** si espera a recuperar la cuota de IA.
 - Los apartados sin texto (portadas, «info.xhtml», menos de 200 caracteres) no cuentan como capítulo por resumir, ni en la biblioteca ni al cerrar la fase 3 («The Monk Who Sold His Ferrari» salía «A medias» por uno).

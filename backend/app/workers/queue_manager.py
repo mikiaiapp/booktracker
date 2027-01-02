@@ -48,8 +48,10 @@ def enqueue(uid: str, book_id: str, title: str = "", phases: list = None, force:
     if r.get(_ak(uid)) == book_id and not force:
         return -1  # ya procesándose
     
-    if force:
-        r.delete(_ak(uid)) # Liberar slot para permitir re-entrada
+    # Solo se libera el hueco si el activo es ESTE mismo libro (reentrada). Si hay otro trabajando, este espera su turno:
+    # antes, forzar un libro soltaba el hueco del que estaba activo y la cola «olvidaba» los anteriores.
+    if force and r.get(_ak(uid)) == book_id:
+        r.delete(_ak(uid))
 
     # ¿Ya en cola?
     raw = r.lrange(qk, 0, -1)
@@ -277,7 +279,7 @@ def _launch(uid: str, book_id: str, phases: list, title: str = "", force: bool =
     from app.workers.tasks import (
         process_book_phase1, process_book_phase2,
         process_book_phase3, process_book_phase4,
-        process_book_phase5, process_book_phase6
+        process_book_phase5, process_book_phase6, process_book_phase7
     )
     first = phases[0] if phases else "1"
     dispatch = {
@@ -289,12 +291,15 @@ def _launch(uid: str, book_id: str, phases: list, title: str = "", force: bool =
         "6": lambda: process_book_phase6.delay(uid, book_id, force=force),
         "podcast": lambda: process_book_phase6.delay(uid, book_id, force=force),
         "repair":  lambda: process_book_phase2.delay(uid, book_id, chain=True, force=force), # repair as chain start
+        "7":  lambda: process_book_phase7.delay(uid, book_id),
+        "7f": lambda: process_book_phase7.delay(uid, book_id, force_bio=True),   # autor completo: biografía y bibliografía de nuevo
     }
     fn = dispatch.get(str(first))
     if fn:
         res = fn()
         if hasattr(res, "id"):
-            _set_info(uid, book_id, f"phase{first}", 5, f"Estación {first} iniciada…", title, task_id=res.id, model="")
+            num = "".join(ch for ch in str(first) if ch.isdigit()) or str(first)
+            _set_info(uid, book_id, f"phase{num}", 5, f"Estación {num} iniciada…", title, task_id=res.id, model="")
 
 
 def _set_info(uid, book_id, phase, pct, msg, title="", task_id=None, model="", detail=""):

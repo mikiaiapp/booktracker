@@ -459,17 +459,19 @@ export default function APISettingsPage({ embedded = false }) {
           </div>
           <p style={{ fontSize: '0.85rem', color: 'var(--mist)', margin: '0 0 1rem' }}>
             Los resúmenes nuevos cuentan lo que ocurre en cada capítulo (para recordar la lectura), con un pequeño apunte final.
-            Puedes rehacer con este estilo los de todos tus libros: se encola un libro tras otro y usa tu clave de IA.
+            Puedes rehacer con este estilo los de todos tus libros, y renovar la biografía y la bibliografía de cada autor: «Noche de
+            trabajo» lo pone todo en la cola, un libro tras otro, con tu clave de IA. Si la IA se queda sin cuota, la cola espera a que
+            se restablezca y sigue sola (los libros ya rehechos solo completan lo pendiente).
           </p>
           <button
             className="luxury-test-btn"
             disabled={resumming}
             onClick={async () => {
-              if (!window.confirm('Se rehacerán los resúmenes de capítulos de todos tus libros (sustituyen a los actuales y consumen tu cuota de IA). ¿Continuar?')) return
+              if (!window.confirm('Noche de trabajo: se rehacerán los resúmenes de capítulos de todos tus libros (sustituyen a los actuales) y la biografía y bibliografía de cada autor. Consume tu cuota de IA y puede durar horas. ¿Continuar?')) return
               setResumming(true)
               try {
                 const { data } = await api.post('/analysis/resummarize-all')
-                toast.success(`${data.enqueued} libros en la cola de análisis`)
+                toast.success(`En la cola: ${data.autores} autores, ${data.rehacer} libros a rehacer y ${data.completar} a completar`, { duration: 8000 })
               } catch (e) {
                 toast.error(e.response?.data?.detail || 'No se pudo encolar')
               } finally {
@@ -477,7 +479,7 @@ export default function APISettingsPage({ embedded = false }) {
               }
             }}
           >
-            {resumming ? 'Encolando…' : 'Rehacer resúmenes de todos los libros'}
+            {resumming ? 'Encolando…' : 'Noche de trabajo: rehacer todo'}
           </button>
         </section>
       </div>

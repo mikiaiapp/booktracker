@@ -253,18 +253,56 @@ async def resummarize_all(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Rehace los resúmenes de capítulos de TODOS los libros propios que ya tienen capítulos, uno tras otro en la cola."""
-    from app.workers.queue_manager import enqueue as q_enqueue
-    books = (await db.execute(select(Book))).scalars().all()
-    n = 0
-    for book in books:
-        if getattr(book, "shared_by_user_id", None) is not None or book.status in ("shell", "shell_error"):
+    """
+    «Noche de trabajo»: pone en la cola, uno tras otro, (1) la biografía y la bibliografía de cada autor y (2) los resúmenes de
+    capítulos de cada libro con el estilo narrativo. Los libros que ya están rehechos solo completan lo pendiente. Si la IA se
+    queda sin cuota, la cola espera a que se restablezca y sigue sola.
+    """
+    from app.workers.queue_manager import enqueue as q_enqueue, get_state
+    from app.workers.tasks import _finalize_book_status
+    from sqlalchemy import func as F
+    books = (await db.execute(select(Book).order_by(Book.title))).scalars().all()
+    propios = [b for b in books if getattr(b, "shared_by_user_id", None) is None and b.status not in ("shell", "shell_error")
+               and b.file_path and str(b.file_path).lower() not in ("none", "null")]
+    state = get_state(current_user.id) or {}
+    en_cola = {e.get("book_id") for e in (state.get("queue") or [])} | ({state["active"]} if state.get("active") else set())
+
+    # Libros que quedaron con el estado «queued» sin estar realmente en la cola: se recalcula su estado real
+    for b in propios:
+        if b.status == "queued" and b.id not in en_cola:
+            try:
+                await _finalize_book_status(db, b)
+            except Exception as e:
+                print(f"[NOCHE] Estado de «{b.title}»: {e}")
+
+    # 1) Autores: un libro por autor, con biografía y bibliografía nuevas
+    vistos, autores = set(), 0
+    for b in propios:
+        a = (b.author or "").strip().lower()
+        if not a or a in vistos:
             continue
-        has = (await db.execute(select(Chapter.id).where(Chapter.book_id == book.id, Chapter.summary != None).limit(1))).first()
-        if has:
-            q_enqueue(current_user.id, book.id, book.title, phases=["3"], force=True)
-            n += 1
-    return {"status": "ok", "enqueued": n}
+        vistos.add(a)
+        q_enqueue(current_user.id, b.id, f"Autor: {b.author}", phases=["7f"], force=False)
+        autores += 1
+
+    # 2) Resúmenes
+    rehacer = completar = 0
+    for b in propios:
+        tot = (await db.execute(select(F.count(Chapter.id)).where(Chapter.book_id == b.id))).scalar() or 0
+        if not tot:
+            continue
+        hechos = (await db.execute(select(F.count(Chapter.id)).where(Chapter.book_id == b.id, Chapter.summary_status == "done"))).scalar() or 0
+        nuevos = (await db.execute(select(F.count(Chapter.id)).where(Chapter.book_id == b.id, Chapter.summary.like("%Apunte:%")))).scalar() or 0
+        ya_rehecho = hechos and nuevos / hechos >= 0.15      # el estilo antiguo nunca llevaba «Apunte»
+        if ya_rehecho:
+            if hechos < tot:      # rehecho pero con capítulos pendientes: solo esos
+                q_enqueue(current_user.id, b.id, b.title, phases=["3"], force=False)
+                completar += 1
+        else:
+            q_enqueue(current_user.id, b.id, b.title, phases=["3"], force=True)
+            rehacer += 1
+    await db.commit()
+    return {"status": "ok", "autores": autores, "rehacer": rehacer, "completar": completar, "enqueued": autores + rehacer + completar}
 
 
 @router.post("/fill-years")

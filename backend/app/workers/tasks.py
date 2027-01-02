@@ -747,7 +747,7 @@ def process_book_phase6(self, user_id: str, book_id: str, force: bool = False):
 
 # FASE 7 (complemento): BIOGRAFÍA Y BIBLIOGRAFÍA DEL AUTOR
 @celery_app.task(name="process_book_phase7", bind=True)
-def process_book_phase7(self, user_id: str, book_id: str):
+def process_book_phase7(self, user_id: str, book_id: str, force_bio: bool = False):
     """
     Se ejecuta cuando las 6 fases ya están completas y el libro sigue en la cola (se ve en el panel).
     Si el autor ya existe en la biblioteca, su biografía NO se rehace (se reutiliza) y solo se actualiza la
@@ -764,7 +764,7 @@ def process_book_phase7(self, user_id: str, book_id: str):
                 keys = await _get_user_api_keys(user_id, book_id)
                 from app.services.book_identifier import get_author_bio_rich, get_author_bibliography
                 same = (await db.execute(select(Book).where(func.lower(Book.author) == book.author.lower()))).scalars().all()
-                known_bio = next((b.author_bio for b in same if b.author_bio), None)
+                known_bio = None if force_bio else next((b.author_bio for b in same if b.author_bio), None)
                 known_bib = max((b.author_bibliography for b in same if b.author_bibliography), key=len, default=None)
 
                 bio = known_bio
