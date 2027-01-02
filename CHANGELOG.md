@@ -23,6 +23,9 @@
 ### 🔒 Archivos con DRM o texto ilegible
 - Al detectar la estructura, el análisis **comprueba si el archivo tiene DRM** (EPUB con `rights.xml` o capítulos/imágenes cifrados; PDF con contraseña) **o si el texto extraído es ilegible** (menos del 70 % de letras), y se detiene con un mensaje claro («Sube una copia sin DRM») en lugar de resumir basura y gastar cuota de IA. La ofuscación de fuentes del EPUB no cuenta como DRM. No se intenta quitar ninguna protección.
 
+### 🔢 Un solo recuento de obras por autor
+- El número de «libros» de la lista lateral (p. ej. 149 en Bram Stoker) y el de la ficha del autor (1 analizado + 29 no analizados) salían de cuentas distintas; ahora ambos usan la misma función (`buildObras`): analizados + no analizados, sin repetidos, antologías, ediciones extranjeras ni modernas.
+
 ### 🖼️ Más carátulas, fotos y menos repeticiones
 - **Carátulas por ISBN también con las imágenes de Amazon** (sin cuenta): en una prueba con 24 fichas sin portada salieron 10.
 - **Fotos de autores**: si el título exacto de Wikipedia no existe, se busca y se prueba el primer resultado con el apellido (9 de 18 autores de la biblioteca tienen foto; Carmen Mola, Mikel Santiago y otros no tienen página con foto). La lista de autores se refresca sola a los 20 s, 1, 2,5 y 5 min para que aparezca lo que el servidor va completando.

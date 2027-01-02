@@ -377,6 +377,31 @@ export default function AuthorsPage() {
     return out
   }
 
+  // UNA sola cuenta de las obras de un autor, para la lista lateral y para su ficha: analizados, no analizados (fichas de la
+  // biblioteca + obras del autor que no tienes, sin repetir y sin antologías) y aparte las ediciones en otros idiomas y modernas
+  const buildObras = (author) => {
+    const mine = uniqueBooks(author.books)
+    const esAnalizado = (b) => b.status === 'complete' || b.phase3_done
+    const analizados = mine.filter(esAnalizado).sort((a, b) => (b.year || 0) - (a.year || 0))
+    const fichas = mine.filter(b => !esAnalizado(b) && !noEsObra(b.title, author.name)).map(b => ({
+      title: b.title, year: b.year, isbn: b.isbn, cover_url: coverSrc(b) || b.cover_url,
+      synopsis: b.synopsis, libro: b,
+    }))
+    const externas = uniqueBiblio(author.bibliography, author.name).filter(i => !isAlreadyInApp(i, mine))
+    const todasNo = uniqueBiblio([...fichas, ...externas], author.name).map(it => {
+      const f = fichas.find(x => normTitle(x.title) === normTitle(it.title))
+      return f ? { ...it, libro: f.libro } : it
+    }).sort((a, b) => (b.year || 0) - (a.year || 0))
+    // Ediciones modernas de un autor ya fallecido (año de la edición muy posterior a su muerte): reediciones, antologías
+    const muerte = parseInt(((author.years || '').split('-')[1]) || '') || null
+    const marcadas = todasNo.map(i => (muerte && i.year && i.year > muerte + 2 && !i.libro) ? { ...i, moderna: true } : i)
+    return {
+      mine, analizados, todasNo,
+      noAnalizados: marcadas.filter(i => !i.foreign && !i.moderna),
+      extranjeras: marcadas.filter(i => i.foreign || i.moderna),
+    }
+  }
+
   const handleAddShell = async (item, authorName) => {
     const title = typeof item === 'string' ? item : item.title
     const isbn = typeof item === 'string' ? null : (item.isbn || null)
@@ -509,13 +534,9 @@ export default function AuthorsPage() {
                   <span className="author-item-name">{author.name}</span>
                   <span className="author-item-count">
                     {(() => {
-                      // Obras distintas del autor: las de tu biblioteca (sin repetir) y las de su bibliografía que no tienes,
-                      // sin ediciones en otros idiomas ni antologías
-                      const propios = uniqueBooks(author.books)
-                      const muerteA = parseInt(((author.years || '').split('-')[1]) || '') || null
-                      const booksInBiblio = uniqueBiblio(author.bibliography, author.name)
-                        .filter(item => !item.foreign && !(muerteA && item.year && item.year > muerteA + 2) && !isAlreadyInApp(item, propios)).length
-                      const total = propios.length + booksInBiblio
+                      // Mismo recuento que la ficha del autor: analizados + no analizados (sin ediciones extranjeras ni antologías)
+                      const o = buildObras(author)
+                      const total = o.analizados.length + o.noAnalizados.length
                       return `${total} ${total === 1 ? 'libro' : 'libros'}`
                     })()}
                   </span>
@@ -624,27 +645,7 @@ export default function AuthorsPage() {
 
                 {(() => {
                   const IDIOMAS = { fin: 'finés', fre: 'francés', fra: 'francés', eng: 'inglés', ger: 'alemán', deu: 'alemán', ita: 'italiano', por: 'portugués', dut: 'neerlandés', nld: 'neerlandés', swe: 'sueco', nor: 'noruego', dan: 'danés', pol: 'polaco', rus: 'ruso', tur: 'turco', heb: 'hebreo', gre: 'griego', ell: 'griego', cze: 'checo', ces: 'checo', hun: 'húngaro', rum: 'rumano', ron: 'rumano', jpn: 'japonés', kor: 'coreano', chi: 'chino', zho: 'chino' }
-                  const mine = uniqueBooks(selected.books)
-                  const esAnalizado = (b) => b.status === 'complete' || b.phase3_done
-                  const analizados = mine.filter(esAnalizado).sort((a, b) => (b.year || 0) - (a.year || 0))
-
-                  // NO ANALIZADOS = fichas de la biblioteca sin analizar + obras del autor que aún no están en la biblioteca,
-                  // todo junto y sin repetir. Cada una con su carátula y su sinopsis.
-                  const fichas = mine.filter(b => !esAnalizado(b)).map(b => ({
-                    title: b.title, year: b.year, isbn: b.isbn, cover_url: coverSrc(b) || b.cover_url,
-                    synopsis: b.synopsis, libro: b,
-                  }))
-                  const externas = uniqueBiblio(selected.bibliography, selected.name).filter(i => !isAlreadyInApp(i, mine))
-                  const todasNo = uniqueBiblio([...fichas, ...externas]).map(it => {
-                    const f = fichas.find(x => normTitle(x.title) === normTitle(it.title))
-                    return f ? { ...it, libro: f.libro } : it
-                  }).sort((a, b) => (b.year || 0) - (a.year || 0))
-                  // Ediciones modernas de un autor ya fallecido (año de la edición muy posterior a su muerte): reediciones,
-                  // antologías y compilaciones, no obras suyas de esa fecha
-                  const muerte = parseInt(((selected.years || '').split('-')[1]) || '') || null
-                  const marcadas = todasNo.map(i => (muerte && i.year && i.year > muerte + 2 && !i.libro) ? { ...i, moderna: true } : i)
-                  const noAnalizados = marcadas.filter(i => !i.foreign && !i.moderna)
-                  const extranjeras = marcadas.filter(i => i.foreign || i.moderna)
+                  const { analizados, noAnalizados, extranjeras, todasNo } = buildObras(selected)
 
                   const tarjeta = (item, i) => {
                     const key = item.isbn || item.title
