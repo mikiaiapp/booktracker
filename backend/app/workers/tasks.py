@@ -1091,7 +1091,7 @@ def fill_years_task(user_id: str):
             for b in books:
                 a = (b.author or "").lower()
                 bib = b.author_bibliography
-                if not bib or a in vistos or all(isinstance(e, dict) and e.get("rc") for e in bib):
+                if not bib or a in vistos or all(isinstance(e, dict) and e.get("rc") == 2 for e in bib):
                     continue
                 vistos.add(a)
                 mios = [x.title for x in books if (x.author or "").lower() == a]
@@ -1106,3 +1106,101 @@ def fill_years_task(user_id: str):
                 except Exception as e:
                     print(f"[WORKER] Limpieza de la bibliografía de {b.author}: {e}")
     return run_async(_fy())
+
+
+@celery_app.task(name="fix_authors_task")
+def fix_authors_task(user_id: str):
+    """
+    Arregla los autores: foto y años de vida, idioma de las fichas, idioma real de las ediciones de cada bibliografía (las que son
+    de otro idioma se marcan y recuperan su título real) y bibliografías limpias (repetidos, antologías, traducciones con la IA).
+    Es lo que hace el botón «Noche de trabajo» con los autores, antes de completar carátulas y años.
+    """
+    async def _fa():
+        from app.services.book_identifier import edition_info, find_author_info
+        from app.services.biblio_dedupe import reconcile, RC_VERSION
+        from app.services.ai_analyzer import _call_ai
+        from app.workers.queue_manager import _r
+        async for db in get_user_db(user_id):
+            books = (await db.execute(select(Book))).scalars().all()
+            r = _r()
+            # 1) Foto y años de vida (Wikipedia)
+            vistos = set()
+            for b in books:
+                a = (b.author or "").strip()
+                if not a or a.lower() in vistos or (b.author_photo and b.author_years):
+                    continue
+                vistos.add(a.lower())
+                if r.get(f"btq:{user_id}:foto2:{a.lower()}"):
+                    continue
+                info = await find_author_info(a)
+                r.set(f"btq:{user_id}:foto2:{a.lower()}", "1", ex=7 * 86400)
+                for x in books:
+                    if (x.author or "").strip().lower() == a.lower():
+                        if info.get("photo") or not x.author_photo:
+                            x.author_photo = info.get("photo", "")
+                        if info.get("years"):
+                            x.author_years = info["years"]
+                await db.commit()
+                await asyncio.sleep(1)
+            # 2) Idioma de las fichas (por ISBN, Open Library)
+            for b in books:
+                if b.language or not b.isbn or getattr(b, "shared_by_user_id", None) is not None:
+                    continue
+                if r.get(f"btq:{user_id}:lang:{b.id}"):
+                    continue
+                r.set(f"btq:{user_id}:lang:{b.id}", "1", ex=14 * 86400)
+                info = await edition_info(b.isbn)
+                await asyncio.sleep(1)
+                if info.get("lang"):
+                    b.language = info["lang"]
+                    await db.commit()
+            # 3) Idioma real de las ediciones de cada bibliografía
+            hechos = set()
+            for b in books:
+                a = (b.author or "").lower()
+                bib = b.author_bibliography
+                if not bib or a in hechos:
+                    continue
+                hechos.add(a)
+                cambiado, nueva = False, []
+                for e in bib:
+                    if isinstance(e, dict) and e.get("isbn") and "edlang" not in e:
+                        info = await edition_info(e["isbn"])
+                        await asyncio.sleep(1)
+                        e = dict(e)
+                        e["edlang"] = info.get("lang", "")
+                        if info.get("lang") and info["lang"] not in ("spa", "cat", "glg", "eus", "eng"):
+                            e["foreign"] = True
+                            if info.get("title") and info["title"] != e.get("title"):
+                                e["aliases"] = sorted(set(e.get("aliases") or []) | {e["title"]})
+                                e["title"] = info["title"]
+                            if info.get("year") and not e.get("year"):
+                                e["year"] = info["year"]
+                        cambiado = True
+                    nueva.append(e)
+                if cambiado:
+                    for x in books:
+                        if (x.author or "").lower() == a:
+                            x.author_bibliography = nueva
+                    await db.commit()
+            # 4) Bibliografías limpias (con la IA; si no hay cuota se reintenta en la próxima pasada)
+            keys = await _get_user_api_keys(user_id)
+            hechos = set()
+            for b in books:
+                a = (b.author or "").lower()
+                bib = b.author_bibliography
+                if not bib or a in hechos or all(isinstance(e, dict) and e.get("rc") == RC_VERSION for e in bib):
+                    continue
+                hechos.add(a)
+                mios = [x.title for x in books if (x.author or "").lower() == a]
+                try:
+                    limpia = await reconcile(bib, mios, b.author, _call_ai, api_keys=keys, status={"ok": True})
+                    if limpia:
+                        for x in books:
+                            if (x.author or "").lower() == a:
+                                x.author_bibliography = limpia
+                        await db.commit()
+                except Exception as e:
+                    print(f"[WORKER] Arreglo de la bibliografía de {b.author}: {e}")
+            print("[AUTORES] Arreglo de autores terminado")
+    return run_async(_fa())

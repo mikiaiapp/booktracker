@@ -16,6 +16,7 @@ import re
 import unicodedata
 
 MAX_TITULO = 110
+RC_VERSION = 2          # súbelo cuando cambien las reglas de limpieza para que se rehagan las bibliografías ya unificadas
 _EDICION = re.compile(
     r"\b(nueva|nuevo|segunda|tercera|primera|edici[oó]n|edicion|ed\.|ilustrad[ao]|bolsillo|especial|"
     r"aniversario|revisad[ao]|ampliad[ao]|definitiv[ao]|edition|edizione|edition|tapa (dura|blanda)|"
@@ -254,6 +255,6 @@ async def reconcile(entries: list, library_titles: list, author: str, call_ai, a
         if e.pop("_libonly", False):
             continue
         if ok:
-            e["rc"] = 1      # ya unificada con la IA: no hace falta repetirlo cada día
+            e["rc"] = RC_VERSION   # ya unificada con la IA (con estas reglas): no hace falta repetirlo cada día
         out.append(e)
     return out

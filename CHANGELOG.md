@@ -23,6 +23,9 @@
 ### 🔒 Archivos con DRM o texto ilegible
 - Al detectar la estructura, el análisis **comprueba si el archivo tiene DRM** (EPUB con `rights.xml` o capítulos/imágenes cifrados; PDF con contraseña) **o si el texto extraído es ilegible** (menos del 70 % de letras), y se detiene con un mensaje claro («Sube una copia sin DRM») en lugar de resumir basura y gastar cuota de IA. La ofuscación de fuentes del EPUB no cuenta como DRM. No se intenta quitar ninguna protección.
 
+### 🌙 «Noche de trabajo: arreglar autores»
+- El botón de Ajustes → IA **arregla ahora los autores**: tarea `fix_authors_task` (foto y años de vida, idioma de las fichas, idioma real de las ediciones de cada bibliografía —las de otro idioma se marcan y recuperan su título real—, y bibliografías limpias con la IA: repetidos, antologías y traducciones; se rehacen las ya limpiadas con reglas antiguas, versión `RC_VERSION`), y a continuación la pasada de completado de carátulas, sinopsis y años. Pide de nuevo la biografía (fase 7) solo a los autores sin ella o con una muy corta, y reanuda los capítulos pendientes. Ya no rehace biografías ni bibliografías enteras de todos los autores.
+
 ### 📚 Bibliografías menos cortas (Dan Brown)
 - **Corregido:** el idioma deducido del grupo del ISBN escondía como «edición extranjera» obras reales con título en español (Dan Brown: 16 de 17 obras, entre ellas *Origen*, *La fortaleza digital* o *Ángeles y demonios*, por tener ISBN finlandés, neerlandés o de Amazon). Ahora solo se considera edición en otro idioma lo que dice el **idioma real** (de la ficha o el de la edición en Open Library), y el español, catalán, gallego, euskera e **inglés** no cuentan como «otro idioma».
 - La pasada de completado consulta el **idioma de las fichas** que no lo tienen (hasta 150 por pasada) para separar bien las ediciones extranjeras.
