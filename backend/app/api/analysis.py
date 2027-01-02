@@ -327,7 +327,7 @@ async def fill_years(current_user: User = Depends(get_current_user)):
     """Busca en segundo plano el año de publicación de los libros y obras sin él."""
     from app.workers.tasks import fill_years_task
     from app.workers.queue_manager import _r
-    if not _r().set(f"btq:{current_user.id}:fill_years", "1", nx=True, ex=3600):
+    if not _r().set(f"btq:{current_user.id}:fill_years:2027-01-02b", "1", nx=True, ex=3600):
         return {"status": "reciente"}       # como mucho una pasada por hora
     t = fill_years_task.delay(current_user.id)
     return {"status": "processing", "task_id": t.id}

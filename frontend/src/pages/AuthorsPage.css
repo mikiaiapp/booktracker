@@ -676,3 +676,6 @@
 .author-bio-row p { flex: 1; margin: 0; }
 .author-photo { width: 110px; height: 140px; object-fit: cover; object-position: center top; border-radius: 10px; flex-shrink: 0; box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
 @media (max-width: 600px) { .author-photo { width: 84px; height: 108px; } }
+
+/* Sin autor seleccionado la lista ocupa todo el espacio (antes quedaba un hueco bajo una lista recortada) */
+.authors-list.sin-seleccion { max-height: none !important; overflow: visible; }

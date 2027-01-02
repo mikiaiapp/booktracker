@@ -35,8 +35,19 @@ export default function AuthorsPage() {
     }
   }, [])  // sin dependencias — usa selectedRef
 
-  // Completa en segundo plano fotos, carátulas, sinopsis y años que falten (el servidor limita a una pasada por hora)
-  useEffect(() => { analysisAPI.fillYears().catch(() => {}) }, [])
+  // Completa en segundo plano fotos, carátulas, sinopsis y años que falten (el servidor limita a una pasada por hora) y
+  // refresca la lista de vez en cuando para que se vea lo que va apareciendo
+  useEffect(() => {
+    analysisAPI.fillYears().catch(() => {})
+    const t = [20000, 60000, 150000, 300000].map(ms => setTimeout(() => {
+      authorsAPI.list().then(r => {
+        setAuthors(r.data)
+        const cur = selectedRef.current
+        if (cur) { const u = r.data.find(a => a.name === cur.name); if (u) setSelected(u) }
+      }).catch(() => {})
+    }, ms))
+    return () => t.forEach(clearTimeout)
+  }, [])
 
   useEffect(() => {
     authorsAPI.list().then(r => {
@@ -314,15 +325,28 @@ export default function AuthorsPage() {
     const byKey = new Map()
     const byIsbn = new Map()
     const mismosNumeros = (a, b) => (a.match(/\d+/g) || []).join(',') === (b.match(/\d+/g) || []).join(',')
-    const parecido = (k) => {
+    // Título en crudo (con puntuación), sin tildes ni artículo inicial, para reconocer «Título: subtítulo», «¡Título! subtítulo» o «Título/ traducción»
+    const crudo = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+      .replace(/^[^a-z0-9]*(el|la|los|las|un|una|the|le|les|il|l|der|die|das)\s+/, '')
+    const baseClave = (t) => normTitle(crudo(t).split(/\s*(?::|!|\?|\/|\s-\s|\s–\s|\.\s)\s*/)[0])
+    const esSubtituloDe = (corto, largo) => {
+      const ws = normTitle(corto).split(' ').filter(Boolean)
+      if (ws.length < 3) return false
+      return new RegExp('^[^a-z0-9]*' + ws.join('[^a-z0-9]+') + '\\s*[:!?/\\-–—.]').test(crudo(largo))
+    }
+    const parecido = (item, k) => {
       if (k.length < 10) return null
-      for (const [k2, it] of byKey) {
-        if (k2.length < 10 || !mismosNumeros(k, k2)) continue
-        const corto = k.length <= k2.length ? k : k2
-        const largo = k.length <= k2.length ? k2 : k
-        if (editDist(k, k2) <= 0.15) return it
-        // «juego del angel» dentro de «juego del angel the angel s game»: título más largo = el corto + una traducción/subtítulo
-        if (corto.split(' ').length >= 3 && largo.startsWith(corto + ' ') && largo.split(' ').length - corto.split(' ').length <= 5) return it
+      for (const ex of out) {
+        const k2 = normTitle(ex.title)
+        if (k2.length < 10) continue
+        // 1) casi idénticos (misma obra en catalán/italiano/español…), sin unir nunca volúmenes con números distintos
+        if (mismosNumeros(k, k2) && editDist(k, k2) <= 0.15) return ex
+        // 2) uno es el título y el otro ese mismo título con subtítulo o traducción detrás
+        const [corto, largo] = k.length <= k2.length ? [item.title, ex.title] : [ex.title, item.title]
+        if (esSubtituloDe(corto, largo)) return ex
+        // 3) misma base de título (3+ palabras) y la misma carátula: dos ediciones del mismo libro con subtítulos distintos
+        const bk = baseClave(item.title)
+        if (bk.split(' ').length >= 3 && bk === baseClave(ex.title) && item.cover_url && item.cover_url === ex.cover_url) return ex
       }
       return null
     }
@@ -331,7 +355,7 @@ export default function AuthorsPage() {
       if (!item?.title || !item.title.trim() || item.title.length > 110 || noEsObra(item.title, authorName)) continue   // vacío, una frase, o una antología/guía
       const keys = itemTitles(item).map(normTitle).filter(Boolean)
       const isbns = itemIsbns(item)
-      const hit = keys.map(k => byKey.get(k)).find(Boolean) || isbns.map(i => byIsbn.get(i)).find(Boolean) || (keys[0] ? parecido(keys[0]) : null)
+      const hit = keys.map(k => byKey.get(k)).find(Boolean) || isbns.map(i => byIsbn.get(i)).find(Boolean) || (keys[0] ? parecido(item, keys[0]) : null)
       if (hit) {
         hit.foreign = Boolean(hit.foreign && (item.foreign ?? (isbnIdioma(item.isbn) && isbnIdioma(item.isbn) !== 'es')))
         if (!hit.cover_url && item.cover_url) hit.cover_url = item.cover_url
@@ -458,7 +482,7 @@ export default function AuthorsPage() {
 
       <div className="authors-layout">
         {/* Lista lateral */}
-        <div className="authors-list">
+        <div className={`authors-list ${!selected ? 'sin-seleccion' : ''}`}>
           {authors.length === 0 ? (
             <div className="empty-state">
               <User size={40} strokeWidth={1} />

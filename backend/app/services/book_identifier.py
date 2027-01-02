@@ -1185,9 +1185,22 @@ async def find_author_info(author_name: str) -> dict:
                         r"writer|novelist|author|poet|journalist|essayist|playwright|speaker|screenwriter|businessman|entrepreneur|economist|"
                         r"economista|empresari|deportista|athlete|compositor|músico|musician", re.I)
     async with httpx.AsyncClient(timeout=15, follow_redirects=True, headers={"User-Agent": "BookTracker/2 (biblioteca personal)"}) as c:
+        apellido = re.sub(r"[^a-záéíóúñü]", "", (author_name.split()[-1] if author_name.split() else "").lower())
+        titulos = [("es", author_name.strip()), ("en", author_name.strip())]
+        # Si el título exacto no existe (variantes del nombre), se busca en Wikipedia y se prueba el primer resultado que lleve el apellido
         for lang in ("es", "en"):
             try:
-                r = await c.get(f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{quote(author_name.strip().replace(' ', '_'))}")
+                rs = await c.get(f"https://{lang}.wikipedia.org/w/api.php", params={
+                    "action": "query", "list": "search", "srsearch": f"{author_name} escritor" if lang == "es" else f"{author_name} writer",
+                    "srlimit": 3, "format": "json"})
+                for hit in (rs.json().get("query", {}).get("search", []) if rs.status_code == 200 else []):
+                    if apellido and apellido in re.sub(r"[^a-záéíóúñü ]", "", hit.get("title", "").lower()).replace(" ", ""):
+                        titulos.append((lang, hit["title"]))
+            except Exception as e:
+                print(f"[AUTOR] búsqueda {author_name} ({lang}): {e}")
+        for lang, titulo in titulos:
+            try:
+                r = await c.get(f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{quote(titulo.replace(' ', '_'))}")
                 if r.status_code != 200:
                     continue
                 d = r.json()
@@ -1219,8 +1232,20 @@ async def find_author_photo(author_name: str) -> str:
     return (await find_author_info(author_name)).get("photo", "")
 
 
+def isbn13_to_10(isbn13: str) -> str:
+    """ISBN-13 con prefijo 978 → ISBN-10 (para las imágenes de portada de Amazon). '' si no se puede."""
+    d = re.sub(r"[^0-9Xx]", "", isbn13 or "")
+    if len(d) == 10:
+        return d
+    if len(d) != 13 or not d.startswith("978"):
+        return ""
+    core = d[3:12]
+    chk = (11 - sum((10 - k) * int(x) for k, x in enumerate(core)) % 11) % 11
+    return core + ("X" if chk == 10 else str(chk))
+
+
 async def cover_by_isbn(isbn: str) -> str:
-    """Carátula por ISBN (Open Library y, si no, Apple Books). '' si no hay."""
+    """Carátula por ISBN (Open Library, imágenes de Amazon y Apple Books). '' si no hay."""
     code = re.sub(r"[^0-9Xx]", "", isbn or "")
     if not code:
         return ""
@@ -1230,6 +1255,13 @@ async def cover_by_isbn(isbn: str) -> str:
             r = await c.get(u)
             if r.status_code == 200 and len(r.content) > 2500:
                 return u
+            i10 = isbn13_to_10(code)
+            if i10:
+                # El servidor de imágenes de Amazon (sin cuenta): si no hay portada devuelve un GIF de 1 píxel (< 2,5 KB)
+                u = f"https://m.media-amazon.com/images/P/{i10}.01.L.jpg"
+                r = await c.get(u)
+                if r.status_code == 200 and len(r.content) > 2500:
+                    return u
             r = await c.get("https://itunes.apple.com/lookup", params={"isbn": code, "country": "es"})
             if r.status_code == 200:
                 for d in r.json().get("results", []):

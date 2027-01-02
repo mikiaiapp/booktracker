@@ -23,6 +23,12 @@
 ### 🔒 Archivos con DRM o texto ilegible
 - Al detectar la estructura, el análisis **comprueba si el archivo tiene DRM** (EPUB con `rights.xml` o capítulos/imágenes cifrados; PDF con contraseña) **o si el texto extraído es ilegible** (menos del 70 % de letras), y se detiene con un mensaje claro («Sube una copia sin DRM») en lugar de resumir basura y gastar cuota de IA. La ofuscación de fuentes del EPUB no cuenta como DRM. No se intenta quitar ninguna protección.
 
+### 🖼️ Más carátulas, fotos y menos repeticiones
+- **Carátulas por ISBN también con las imágenes de Amazon** (sin cuenta): en una prueba con 24 fichas sin portada salieron 10.
+- **Fotos de autores**: si el título exacto de Wikipedia no existe, se busca y se prueba el primer resultado con el apellido (9 de 18 autores de la biblioteca tienen foto; Carmen Mola, Mikel Santiago y otros no tienen página con foto). La lista de autores se refresca sola a los 20 s, 1, 2,5 y 5 min para que aparezca lo que el servidor va completando.
+- **Lista de autores sin hueco**: sin autor seleccionado, la lista ocupa todo el espacio (antes quedaba recortada a 200-250 px con un vacío debajo).
+- **Menos libros repetidos**: «Título» y «Título: subtítulo» / «¡Título! subtítulo» / «Título/ traducción» se unen (si el título tiene 3 o más palabras), y dos ediciones con la misma base de título y la misma carátula también.
+
 ### 👤 Autores: una sola lista
 - La bibliografía de cada autor es **una sola lista ordenada del más moderno al más antiguo**, y cada libro indica si está **✓ ANALIZADO** o **○ NO ANALIZADO** (con carátula, año y sinopsis). Los filtros «Todos / Analizados / No analizados» siguen; las ediciones en otros idiomas y las modernas, en un desplegable al final.
 

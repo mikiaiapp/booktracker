@@ -996,10 +996,12 @@ def fill_years_task(user_id: str):
                 if r.get(tried):
                     continue
                 r.set(tried, "1", ex=86400)
-                d = await work(b.title, b.author, b.isbn)
-                if falta_portada and not d.get("cover_url") and b.isbn:
-                    cu = await cover_by_isbn(b.isbn)        # carátula por ISBN antes de rendirse
-                    if cu:
+                cu = await cover_by_isbn(b.isbn) if (falta_portada and b.isbn) else ""   # por ISBN: la vía más rápida y fiable
+                if cu and b.year and b.synopsis:
+                    d = {"cover_url": cu}                    # ya no falta nada más: no hace falta buscar por título
+                else:
+                    d = await work(b.title, b.author, b.isbn)
+                    if cu and not d.get("cover_url"):
                         d = {**d, "cover_url": cu}
                 cambiado = False
                 if d.get("year") and not b.year:
