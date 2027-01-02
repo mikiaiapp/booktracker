@@ -72,9 +72,10 @@ async def notificar(user_id: str, evento: str, titulo: str, cuerpo: str = "", bo
                 await c.post(url, json={"app": "BookTracker", "evento": evento, "titulo": titulo, "mensaje": cuerpo, "book_id": book_id})
         token, chat = getattr(user, "telegram_token", None), prefs["telegram_chat_id"]
         if token and chat and (p["telegram"] or forzar):
-            texto = f"📚 {titulo}" + (f"\n{cuerpo}" if cuerpo else "")
+            import html
+            texto = f"📚 <b>BookTracker</b>\n{html.escape(titulo)}" + (f"\n{html.escape(cuerpo)}" if cuerpo else "")
             async with httpx.AsyncClient(timeout=8, follow_redirects=False) as c:
-                r = await c.post(f"https://api.telegram.org/bot{token}/sendMessage", json={"chat_id": chat, "text": texto[:4000]})
+                r = await c.post(f"https://api.telegram.org/bot{token}/sendMessage", json={"chat_id": chat, "text": texto[:4000], "parse_mode": "HTML"})
                 if r.status_code != 200:
                     print(f"[NOTIF] Telegram respondió {r.status_code}: {r.text[:120]}")   # sin token en el log
     except Exception as e:
