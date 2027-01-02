@@ -13,6 +13,10 @@
 ### 🔈 Qué libro suena
 - **Altavoz intermitente sobre la portada** del libro que está sonando (lecturas o podcast) en la biblioteca, incluso si estás en otra pantalla (`utils/nowPlaying.js`, `utils/audioHost.js`).
 
+### 👤 Autores: dos bloques
+- La bibliografía de cada autor se muestra en **solo dos bloques: «Analizados» y «No analizados»**. «No analizados» junta las fichas de tu biblioteca sin analizar y las obras del autor que aún no tienes, sin repetir, cada una con carátula, año y sinopsis (las ediciones en otros idiomas, en un desplegable al final). Desaparece la distinción «en mi biblioteca sin analizar» / «fuera de la biblioteca».
+- **Corregido:** la lista de autores no enviaba a la pantalla los alias, ISBN y el idioma de las ediciones, así que la unión de traducciones y el desplegable de ediciones en otros idiomas no podían funcionar.
+
 ### 🕘 Hora correcta en los avisos
 - «Reintento a las 08:30» salía en UTC (el servidor) y no en tu hora: ahora todos los avisos (cuota de IA, cuota de voz) usan la hora de España (`APP_TZ`, por defecto Europe/Madrid), y el aviso de la cola muestra la hora del reintento real (la espera efectiva crece con los reintentos). Dependencia nueva: `tzdata`.
 

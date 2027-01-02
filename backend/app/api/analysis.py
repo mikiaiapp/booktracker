@@ -1605,6 +1605,11 @@ async def list_authors(
                         "year":      item.get("year"),
                         "cover_url": item.get("cover_url"),
                         "synopsis":  item.get("synopsis"),
+                        # Para unir ediciones y traducciones con los libros de la biblioteca y separar las de otro idioma
+                        "aliases":   item.get("aliases") or [],
+                        "isbns":     item.get("isbns") or [],
+                        "foreign":   bool(item.get("foreign")),
+                        "edlang":    item.get("edlang") or "",
                     })
             # Ordenar: más recientes primero
             biblio.sort(key=lambda x: x.get("year") or 0, reverse=True)

@@ -660,3 +660,14 @@
 .status-pill.sin-analizar { background: #eaf2fb; color: #2a6ab0; }
 .status-pill.fuera { background: #f1f3f5; color: #6b7785; }
 .ref-item.ref-analizado { border-left: 3px solid #2f9e5e; }
+
+.ref-synopsis {
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--slate, #556);
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
