@@ -26,10 +26,11 @@ function Estado({ estado }) {
 export default function JobsPanel() {
   const [d, setD] = useState(null)
   const [err, setErr] = useState(false)
+  const [base, setBase] = useState(null)   // capítulos con «Apunte» al abrir la pantalla, para enseñar cuántos se han añadido desde entonces
 
   useEffect(() => {
     let vivo = true
-    const cargar = () => analysisAPI.jobs().then(r => { if (vivo) { setD(r.data); setErr(false) } }).catch(() => vivo && setErr(true))
+    const cargar = () => analysisAPI.jobs().then(r => { if (vivo) { setD(r.data); setErr(false); setBase(b => b ?? { n: r.data.resumenes?.nuevos ?? 0, t: Date.now() }) } }).catch(() => vivo && setErr(true))
     cargar()
     const t = setInterval(cargar, 5000)
     return () => { vivo = false; clearInterval(t) }
@@ -72,8 +73,26 @@ export default function JobsPanel() {
 
         <h4 className="job-sub">Ahora</h4>
         {cola.activo
-          ? <p><strong>{cola.activo.titulo}</strong>{PASOS[cola.activo.fase] ? ` · ${PASOS[cola.activo.fase]}` : ''}<br />
-              <span className="job-nota">{cola.activo.mensaje}{cola.activo.modelo ? ` · ${cola.activo.modelo}` : ''}</span></p>
+          ? (() => {
+              const a = cola.activo
+              const ocupado = worker?.activas?.find(t => !/process_book_phase3/.test(t.nombre))   // el worker hace una sola cosa a la vez
+              const parado = a.hace_seg > 90
+              return (<>
+                <p className="job-ahora">
+                  <span className={`job-pulso ${parado ? 'espera' : ''}`} />
+                  <strong>{a.titulo}</strong>{PASOS[a.fase] ? ` · ${PASOS[a.fase]}` : ''}
+                </p>
+                {!parado && <div className="job-barra-vivo"><div className="job-barra-vivo-relleno" style={{ width: `${Math.max(a.pct, 4)}%` }} /></div>}
+                <p className="job-nota">{a.mensaje}{a.modelo ? ` · ${a.modelo}` : ''}</p>
+                <p className={parado ? 'job-wait' : 'job-ok'}>
+                  {parado
+                    ? (ocupado
+                      ? `⏳ Esperando turno: el worker está ocupado con «${ocupado.nombre.replace('_task', '')}»${ocupado.minutos != null ? ` desde hace ${ocupado.minutos} min` : ''}. Hace una sola cosa a la vez y seguirá al acabar.`
+                      : `⏳ Sin actividad desde hace ${Math.round(a.hace_seg / 60)} min.`)
+                    : `● Trabajando · última actividad hace ${a.hace_seg} s`}
+                </p>
+              </>)
+            })()
           : <p className="job-nota">
               {resumenes.viejos > 0 && !cola.pausada && ia.con_cuota
                 ? 'La cola está vacía y quedan resúmenes por hacer: se vuelve a llenar sola en unos minutos (si no se hace, entra de nuevo en Biblioteca).'
@@ -83,6 +102,9 @@ export default function JobsPanel() {
 
         <h4 className="job-sub">Progreso</h4>
         <Barra hecho={resumenes.nuevos} total={resumenes.total} etiqueta="Capítulos con «Apunte» al final" />
+        {base && <p className="job-nota">{resumenes.nuevos - base.n > 0
+          ? `+${resumenes.nuevos - base.n} capítulos desde que abriste esta pantalla (hace ${Math.max(1, Math.round((Date.now() - base.t) / 60000))} min)`
+          : 'Aún no se ha añadido ninguno desde que abriste esta pantalla.'}</p>}
 
         <h4 className="job-sub">Por hacer</h4>
         {resumenes.viejos === 0

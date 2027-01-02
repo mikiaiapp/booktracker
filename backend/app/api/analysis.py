@@ -409,7 +409,8 @@ async def jobs_panel(
     if st.get("active"):
         inf = (st.get("infos") or {}).get(st["active"]) or {}
         activo = {"titulo": titulos.get(st["active"], inf.get("title", "")), "fase": inf.get("phase"), "mensaje": inf.get("msg"),
-                  "modelo": inf.get("model"), "detalle": inf.get("detail")}
+                  "modelo": inf.get("model"), "detalle": inf.get("detail"),
+                  "pct": int(float(inf.get("pct") or 0)), "hace_seg": int(time.time() - float(inf.get("ts") or time.time()))}
     cola = {"pausada": bool(st.get("paused")), "activo": activo,
             "esperando": [titulos.get(e.get("book_id"), e.get("title", "")) for e in (st.get("queue") or [])][:8],
             "n_esperando": len(st.get("queue") or [])}
