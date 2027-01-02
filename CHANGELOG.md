@@ -13,6 +13,9 @@
 ### 🔈 Qué libro suena
 - **Altavoz intermitente sobre la portada** del libro que está sonando (lecturas o podcast) en la biblioteca, incluso si estás en otra pantalla (`utils/nowPlaying.js`, `utils/audioHost.js`).
 
+### 🩹 Cola autorreparable
+- Un libro que figura «en proceso» pero no está en la cola, ni activo, ni con actividad en los últimos 15 minutos (p. ej. «Optimismamente», que aparecía en «Procesando» sin estar en la cola tras volver a subir su archivo) se **vuelve a encolar solo**; se comprueba al consultar la cola, como mucho una vez por minuto y un reintento por libro cada 30 minutos.
+
 ### 🔵 Bolas de estado como las pestañas
 - Las bolas de las portadas y de la cola son ahora **seis, una por pestaña del libro** (Ficha con el autor · Capítulos con sus resúmenes · Personajes · Resumen global · Mapa mental · Podcast), para que coincidan con lo que se ve dentro del libro. Antes eran siete fases y los resúmenes (fase 3) salían aparte del punto «Capítulos» de la pestaña.
 
