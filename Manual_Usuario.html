@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Manual de Usuario - BookTracker Premium</title>
+    <title>Manual de Usuario - BookTracker</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Outfit:wght@700&display=swap" rel="stylesheet">
     <style>
         :root {
@@ -168,6 +168,11 @@
         th, td { border: 1px solid var(--border); padding: 0.5rem 0.75rem; text-align: left; vertical-align: top; }
         th { background: var(--paper-dark); }
         blockquote.tip { border-left: 4px solid var(--gold); background: var(--paper-dark); margin: 1rem 0; padding: 0.6rem 1rem; }
+
+        table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+        th, td { border: 1px solid var(--border); padding: 0.5rem 0.75rem; text-align: left; vertical-align: top; }
+        th { background: var(--paper-dark); }
+        blockquote.tip { border-left: 4px solid var(--gold); background: var(--paper-dark); margin: 1rem 0; padding: 0.6rem 1rem; }
     </style>
 </head>
 <body>
@@ -179,7 +184,7 @@
     <div class="container">
         <header>
             <h1>BookTracker</h1>
-            <div class="subtitle">Manual de Usuario v2.11 · enero de 2027</div>
+            <div class="subtitle">Manual de Usuario v2.11</div>
         </header>
 
 <p><strong>Versión 2.11 · enero de 2027.</strong> Este manual explica cómo se usa la aplicación. Para saber cómo funciona por dentro, consulta <a href="docs/FUNCIONAMIENTO.md"><code>docs/FUNCIONAMIENTO.md</code></a>.</p>
@@ -272,7 +277,7 @@
 </table>
 <h3>La cola de análisis</h3>
 <p>Pulsa el botón de capas de la Biblioteca. Verás, para el libro que se está procesando:
-*   <strong>Siete bolas</strong>, una por fase: 🟢 hecha · 🟠 en curso o a medias · ⚪ sin empezar. Las mismas bolas aparecen en la portada de los libros que se están analizando o quedaron a medias.
+*   <strong>Seis bolas</strong>, una por apartado del libro (Ficha, Capítulos, Personajes, Resumen global, Mapa mental, Podcast), como las pestañas: 🟢 hecha · 🟠 en curso o a medias · ⚪ sin empezar. Las mismas bolas aparecen en la portada de los libros que se están analizando o quedaron a medias.
 *   Qué está haciendo <strong>ahora</strong> (por ejemplo, «Buscando el libro en Google Books…»), el modelo de IA que trabaja y <strong>«última actividad hace X s»</strong>. Si pasan más de 2 minutos sin novedades, te avisa en naranja.
 *   Botones para <strong>pausar</strong>, <strong>reanudar</strong>, <strong>quitar</strong> un libro o <strong>parar todo</strong>.</p>
 <p>Si la cuota de la IA se agota, el análisis <strong>espera a que se renueve y continúa solo</strong>. Si reinicias o actualizas la aplicación, <strong>retoma los análisis en curso</strong>. Un capítulo que no se puede resumir tras 3 intentos se marca como fallido (se ve en la ficha) y el análisis sigue.</p>
@@ -295,8 +300,9 @@
 <p>En la cabecera puedes puntuar con estrellas, marcar el estado de lectura, <strong>generar un PDF</strong> del análisis, <strong>compartirlo con amigos</strong> y cambiar la carátula.</p>
 <hr />
 <h2>7. Escuchar el libro</h2>
-<p>Casi todo se puede escuchar en voz alta (hace falta clave de OpenAI; el audio se guarda para no volver a generarlo).</p>
+<p>Casi todo se puede escuchar en voz alta (hace falta clave de Gemini —voces gratuitas con los límites de Google— o de OpenAI —de pago—; el audio se guarda para no volver a generarlo).</p>
 <ul>
+<li><strong>Voz y velocidad:</strong> en <em>Ajustes → Inteligencia artificial</em> eliges entre 16 voces de Gemini y 6 de OpenAI; pulsa una para oír una muestra. Si Google agota la cuota gratuita del día, verás un aviso: prueba más tarde o usa una voz de OpenAI.</li>
 <li><strong>En cada apartado</strong> hay un botón <strong>Escuchar</strong>: sinopsis, biografía del autor, cada capítulo, cada personaje, resumen global, mapa mental y podcast. Mientras suena aparecen <strong>Pausar</strong> y <strong>Parar</strong>.</li>
 <li><strong>En la cabecera del libro</strong> están siempre <strong>play/pausa</strong> y <strong>parar</strong>: controlan lo que suene, también el podcast, aunque cambies de pestaña. Si no suena nada, <strong>play</strong> reanuda lo último o empieza el apartado que estás viendo. Al lado se muestra qué está sonando.</li>
 <li><strong>Seguir:</strong> con la casilla activada, al acabar un apartado pasa al siguiente: <em>Sinopsis → Autor → Capítulos → Personajes → Resumen global → Mapa mental</em>. Los capítulos y los personajes avanzan de uno en uno automáticamente.</li>
@@ -306,7 +312,8 @@
 <hr />
 <h2>8. Autores y amigos</h2>
 <ul>
-<li><strong>Autores:</strong> biografía, bibliografía con carátulas y sinopsis (puedes <strong>añadir</strong> un libro a tu biblioteca), y herramientas para <strong>fusionar</strong> autores o quitar duplicados.</li>
+<li><strong>Autores:</strong> biografía, bibliografía <strong>sin duplicados</strong> (una sola entrada por obra aunque haya nuevas ediciones o traducciones) con carátulas y sinopsis, y cada obra marcada como <strong>analizada</strong>, <strong>en análisis</strong>, <strong>sin analizar</strong> o <strong>fuera de tu biblioteca</strong> (puedes <strong>añadir</strong> un libro a tu biblioteca), y herramientas para <strong>fusionar</strong> autores o quitar duplicados.</li>
+<li>Las antologías, packs y obras que no son del autor aparecen aparte, en <strong>Otros idiomas, ediciones modernas y antologías</strong>, y no cuentan. En el móvil, al final de la ficha está el botón <strong>Volver a Autores</strong>.</li>
 <li><strong>Amigos:</strong> busca usuarios, invítalos y <strong>comparte</strong> libros. Los compartidos aparecen en la Biblioteca como <em>Compartido</em> (solo lectura); si quien escucha no tiene clave de OpenAI, el audio usa la del propietario.</li>
 </ul>
 <hr />
@@ -320,7 +327,7 @@
 </ul>
 
         <footer>
-            Manual de BookTracker v2.11 - © 2027
+            Manual de BookTracker - © 2027
         </footer>
     </div>
 

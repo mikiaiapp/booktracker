@@ -62,9 +62,6 @@ class ConIA(unittest.TestCase):
         self.assertEqual(len(self._run(es, '{"grupos":[{"ids":[1,9],"titulo":"Z"}]}')), 2)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class ConBiblioteca(unittest.TestCase):
     def test_traducciones_cuelgan_del_libro_de_la_biblioteca(self):
@@ -183,3 +180,28 @@ class TituloConArticuloAlFinal(unittest.TestCase):
     def test_articulo_invertido_y_tapa_dura(self):
         self.assertEqual(bd.title_key("LABERINTO DE LOS ESPIRITUS, EL"), bd.title_key("El Laberinto de los Espíritus"))
         self.assertEqual(bd.title_key("El prisionero del cielo T/D"), bd.title_key("El Prisionero del cielo"))
+
+
+class Descartes(unittest.TestCase):
+    def _run(self, respuesta, st):
+        async def ai(*a, **k):
+            return respuesta, "m"
+        return asyncio.run(bd.reconcile([{"title": "Antes del alba"}, {"title": "Cuentos de otros"}], [], "X", ai, status=st))
+
+    def test_marca_lo_que_no_es_obra_sin_borrarlo(self):
+        out = self._run('{"grupos":[],"descartar":[2]}', {"ok": True})
+        self.assertEqual([bool(e.get("descartada")) for e in out], [False, True])
+
+    def test_respuesta_cortada_no_marca_como_limpio(self):
+        st = {"ok": True}
+        out = self._run('{"grupos":[{"ids":[1,', st)
+        self.assertFalse(st["ok"])
+        self.assertFalse(any(e.get("rc") for e in out))
+
+    def test_frases_de_la_ia_no_son_titulos(self):
+        for t in ["No tiene traducción.", "El título es \"¡Tráguese ese sapo!", "Sin traducir.", "Smith 3-Book Collection"]:
+            self.assertTrue(bd.no_es_obra(t), t)
+
+
+if __name__ == "__main__":
+    unittest.main()

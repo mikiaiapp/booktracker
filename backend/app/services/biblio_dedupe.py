@@ -16,10 +16,10 @@ import re
 import unicodedata
 
 MAX_TITULO = 110
-RC_VERSION = 2          # súbelo cuando cambien las reglas de limpieza para que se rehagan las bibliografías ya unificadas
+RC_VERSION = 3          # súbelo cuando cambien las reglas de limpieza para que se rehagan las bibliografías ya unificadas
 _EDICION = re.compile(
     r"\b(nueva|nuevo|segunda|tercera|primera|edici[oó]n|edicion|ed\.|ilustrad[ao]|bolsillo|especial|"
-    r"aniversario|revisad[ao]|ampliad[ao]|definitiv[ao]|edition|edizione|edition|tapa (dura|blanda)|"
+    r"with bonus material|aniversario|revisad[ao]|ampliad[ao]|definitiv[ao]|edition|edizione|edition|tapa (dura|blanda)|"
     r"edici[oó]n conmemorativa|pocket|hardcover|paperback|versi[oó]n|cartonn?[ée])\b.*$",
     re.IGNORECASE,
 )
@@ -90,6 +90,8 @@ def _merge(base: dict, other: dict) -> dict:
     names.discard(base.get("title"))
     if names:
         base["aliases"] = sorted(names)
+    if base.get("descartada") and not other.get("descartada"):
+        base.pop("descartada")
     if other.get("lang") == "es" and base.get("lang") != "es":
         base["lang"] = "es"
     if base.get("_libonly") or other.get("_libonly"):
@@ -106,10 +108,18 @@ _NO_ES_OBRA = re.compile(
 )
 
 
+# Respuestas de la IA o de un catálogo coladas como si fueran títulos, y packs
+_BASURA = re.compile(
+    r"^el t[ií]tulo (oficial|en castellano|original|es\b)|no tiene (una )?traducci|^no (hay|existe) una traducci|^sin traducir\.?$|"
+    r"^lo lamento|no est[aá] disponible en espa|\b\d[ -]?books?\b|\b2-in-1\b|\bdumpbin\b|three complete novels|megapack",
+    re.IGNORECASE,
+)
+
+
 def no_es_obra(title: str, author: str = None) -> bool:
     """Antologías, adaptaciones, guías, homenajes… que figuran bajo el nombre del autor pero no son obras suyas."""
     t = title or ""
-    if _NO_ES_OBRA.search(_sin_tildes(t)) or _NO_ES_OBRA.search(t):
+    if _NO_ES_OBRA.search(_sin_tildes(t)) or _NO_ES_OBRA.search(t) or _BASURA.search(t):
         return True
     a = _sin_tildes((author or "").lower()).strip()
     return len(a) >= 6 and a in _sin_tildes(t.lower())      # «… - Bram Stoker», «Los mejores cuentos de Bram Stoker»
@@ -185,8 +195,11 @@ async def cluster_with_ai(entries: list, author: str, call_ai, api_keys=None, ch
                 "ni volúmenes distintos, ni una obra con su adaptación o antología. Ante la duda, NO agrupes. "
                 "Para cada grupo (mínimo 2 números) da el título canónico en castellano (edición de España; si no "
                 "está traducido, el original).\n"
-                'Formato: {"grupos":[{"ids":[1,5],"titulo":"…"}]}  (solo los grupos; si no hay, {"grupos":[]})',
-                max_tokens=1500, api_keys=api_keys,
+                "Además, en \"descartar\" pon los números que NO son una obra propia de este autor: libros de otro autor, "
+                "antologías o recopilaciones hechas por terceros, libros colectivos, estudios sobre el autor, packs, cuadernos "
+                "y entradas que no son un título. Ante la duda, NO descartes.\n"
+                'Formato: {"grupos":[{"ids":[1,5],"titulo":"…"}],"descartar":[3,8]}  (si no hay, listas vacías)',
+                max_tokens=8000, api_keys=api_keys,
             )
         except Exception as e:
             print(f"Bibliografía: sin IA para unir traducciones ({e})")
@@ -194,7 +207,15 @@ async def cluster_with_ai(entries: list, author: str, call_ai, api_keys=None, ch
                 status["ok"] = False
             result.extend(part)
             continue
-        data = _json_from(texto) or {}
+        data = _json_from(texto)
+        if data is None:                        # respuesta cortada o ilegible: no dar el autor por limpio
+            if status is not None:
+                status["ok"] = False
+            result.extend(part)
+            continue
+        for i in data.get("descartar") or []:
+            if str(i).isdigit() and 1 <= int(i) <= len(part):
+                part[int(i) - 1] = {**part[int(i) - 1], "descartada": True}
         usados: set = set()
         for g in data.get("grupos") or []:
             try:
@@ -260,7 +281,7 @@ async def reconcile(entries: list, library_titles: list, author: str, call_ai, a
     ok = status is None or status.get("ok", True)
     out = []
     for e in todo:
-        if e.pop("_libonly", False):
+        if e.pop("_libonly", False) and not e.get("descartada"):
             continue
         if ok:
             e["rc"] = RC_VERSION   # ya unificada con la IA (con estas reglas): no hace falta repetirlo cada día

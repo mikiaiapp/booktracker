@@ -1084,14 +1084,14 @@ def fill_years_task(user_id: str):
             print(f"[ENRIQUECER] Libros completados: {n_books}; obras de bibliografías con año nuevo: {n_bib}")
 
             # Bibliografías con obras aún sin unificar (ediciones y traducciones frente a tu biblioteca)
-            from app.services.biblio_dedupe import reconcile
+            from app.services.biblio_dedupe import reconcile, RC_VERSION
             from app.services.ai_analyzer import _call_ai
             keys = await _get_user_api_keys(user_id)
             vistos = set()
             for b in books:
                 a = (b.author or "").lower()
                 bib = b.author_bibliography
-                if not bib or a in vistos or all(isinstance(e, dict) and e.get("rc") == 2 for e in bib):
+                if not bib or a in vistos or all(isinstance(e, dict) and e.get("rc") == RC_VERSION for e in bib):
                     continue
                 vistos.add(a)
                 mios = [x.title for x in books if (x.author or "").lower() == a]

@@ -2,6 +2,13 @@
 
 > Historial a partir de la v2.0.2 reconstruido desde el repositorio el 1/1/2027. El detalle de cómo funciona cada cosa está en [`docs/FUNCIONAMIENTO.md`](docs/FUNCIONAMIENTO.md).
 
+## [2.13.0] - 2027-01-02
+
+### 👤 Autores
+- **Carga mucho más rápida:** el servidor lee una sola bibliografía por autor, la respuesta va comprimida, el recuento se calcula una vez y, al volver, se ve al momento lo último cargado.
+- **Recuentos:** la limpieza con IA se cortaba en bibliografías largas y daba el autor por limpio sin unir nada. Ahora admite respuestas largas, reintenta si no se entienden y aparta antologías, packs y obras ajenas al desplegable (no se borra nada). Las frases de la IA coladas como títulos ya no cuentan.
+- **Móvil:** botón «Volver a Autores» al final de la ficha, que deja a la vista el autor que estaba abierto.
+
 ## [2.12.0] - 2027-01-01
 
 ### 🌍 Ediciones en otros idiomas

@@ -7,9 +7,14 @@ import { BookOpen, User, ExternalLink, Plus, ArrowLeft } from 'lucide-react'
 import BookCover, { coverSrc } from '../components/BookCover'
 import './AuthorsPage.css'
 
+// Lo último cargado: al volver a Autores se ve al momento mientras se refresca
+let cacheAutores = null
+const cacheTitulos = new Map()
+const cacheObras = new WeakMap()
+
 export default function AuthorsPage() {
-  const [authors, setAuthors] = useState([])
-  const [loading, setLoading] = useState(true)
+  const [authors, setAuthors] = useState(() => cacheAutores || [])
+  const [loading, setLoading] = useState(!cacheAutores)
   const [selected, setSelected] = useState(null)
   const [creating, setCreating] = useState({})
   const [reidentifying, setReidentifying] = useState(false)
@@ -24,6 +29,7 @@ export default function AuthorsPage() {
   const load = useCallback(async () => {
     try {
       const r = await authorsAPI.list()
+      cacheAutores = r.data
       setAuthors(r.data)
       const cur = selectedRef.current
       if (cur) {
@@ -41,6 +47,8 @@ export default function AuthorsPage() {
     analysisAPI.fillYears().catch(() => {})
     const t = [20000, 60000, 150000, 300000].map(ms => setTimeout(() => {
       authorsAPI.list().then(r => {
+        if (JSON.stringify(r.data) === JSON.stringify(cacheAutores)) return   // sin cambios: no recalcular
+        cacheAutores = r.data
         setAuthors(r.data)
         const cur = selectedRef.current
         if (cur) { const u = r.data.find(a => a.name === cur.name); if (u) setSelected(u) }
@@ -51,6 +59,7 @@ export default function AuthorsPage() {
 
   useEffect(() => {
     authorsAPI.list().then(r => {
+      cacheAutores = r.data
       setAuthors(r.data)
       setLoading(false)
       // Volver al mismo autor y a la misma pestaña (Todos / Analizados / No analizados) al regresar de un libro:
@@ -71,6 +80,14 @@ export default function AuthorsPage() {
   // de su bibliografía que aún no estén en la app
   const handleSelectAuthor = (author) => {
     setSelected(author)
+    if (window.innerWidth <= 700) window.scrollTo(0, 0)
+  }
+
+  // Vuelve a la lista dejando a la vista el autor que estaba abierto
+  const volverALista = () => {
+    const nombre = selected?.name
+    setSelected(null)
+    setTimeout(() => document.querySelector(`[data-autor="${CSS.escape(nombre || '')}"]`)?.scrollIntoView({ block: 'center' }), 0)
   }
 
   const handleReidentifyAuthor = async (authorName) => {
@@ -221,12 +238,17 @@ export default function AuthorsPage() {
   // Clave de título para comparar: sin tildes, sin «edición…», sin paréntesis ni artículos (espejo del backend)
   const normTitle = (t) => {
     if (!t) return ''
+    let v = cacheTitulos.get(t)
+    if (v === undefined) cacheTitulos.set(t, v = claveTitulo(t))
+    return v
+  }
+  const claveTitulo = (t) => {
     let s = t.toLowerCase().trim()
     s = s.split(' / ')[0].replace(/\s[-–—]\s.*$/, '')
     s = s.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
     s = s.replace(/\bt\s*\/\s*d\b/g, ' ')                                                    // «T/D» (tapa dura)
     s = s.replace(/^(.*?),\s*(el|la|los|las|un|una|the|le|les|il|l'|der|die|das)\s*$/, '$2 $1')  // «Laberinto de los espíritus, El»
-    s = s.replace(/\b(nueva|nuevo|segunda|tercera|primera|edici[oó]n|ilustrad[ao]|bolsillo|especial|aniversario|revisad[ao]|ampliad[ao]|definitiv[ao]|edition|pocket)\b.*$/i, '')
+    s = s.replace(/\b(with bonus material|nueva|nuevo|segunda|tercera|primera|edici[oó]n|ilustrad[ao]|bolsillo|especial|aniversario|revisad[ao]|ampliad[ao]|definitiv[ao]|edition|pocket)\b.*$/i, '')
     s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     s = s.replace(/[^a-z0-9 ]+/g, ' ')
     s = s.replace(/\b(novela|roman|novel|libro)\b/g, '')
@@ -254,13 +276,28 @@ export default function AuthorsPage() {
   const editDist = (a, b) => {
     const m = a.length, n = b.length
     if (!m || !n) return 1
-    let prev = Array.from({ length: n + 1 }, (_, j) => j)
+    if (a === b) return 0
+    if (Math.abs(m - n) > 0.3 * Math.max(m, n)) return 1   // ningún umbral pasa de 0,3: no hace falta calcularla
+    // Solo la franja central de la matriz: fuera de ella la distancia ya supera el umbral
+    const tope = Math.floor(0.3 * Math.max(m, n))
+    let prev = new Int32Array(n + 1), cur = new Int32Array(n + 1)
+    for (let j = 0; j <= n; j++) prev[j] = j <= tope ? j : tope + 1
     for (let i = 1; i <= m; i++) {
-      const cur = [i]
-      for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
-      prev = cur
+      const desde = Math.max(1, i - tope), hasta = Math.min(n, i + tope), ca = a.charCodeAt(i - 1)
+      cur[desde - 1] = desde === 1 && i <= tope ? i : tope + 1
+      let min = cur[desde - 1]
+      for (let j = desde; j <= hasta; j++) {
+        let v = prev[j - 1] + (ca === b.charCodeAt(j - 1) ? 0 : 1)
+        if (prev[j] + 1 < v) v = prev[j] + 1
+        if (cur[j - 1] + 1 < v) v = cur[j - 1] + 1
+        cur[j] = v
+        if (v < min) min = v
+      }
+      if (hasta < n) cur[hasta + 1] = tope + 1
+      if (min > tope) return 1
+      const t = prev; prev = cur; cur = t
     }
-    return prev[n] / Math.max(m, n)
+    return prev[n] > tope ? 1 : prev[n] / Math.max(m, n)
   }
 
   // Comprueba si una obra de la bibliografía ya está en la app (por ISBN, título, alias/traducciones o título casi idéntico)
@@ -300,8 +337,11 @@ export default function AuthorsPage() {
 
   // Antologías, adaptaciones, guías, homenajes… que figuran bajo el nombre del autor pero no son obras suyas
   const NO_ES_OBRA = /antolog|\blos mejores (cuentos|relatos)|\bobras? (completas|escogidas|selectas)|\b(cuentos|relatos) (completos|escogidos|selectos)|maestros de la prosa|novelistas imprescindibles|traducid[oa] y adaptad|\badaptad[oa]\b|edici[oó]n (adaptada|escolar|biling[uü]e)|\b(en )?c[oó]mic\b|graphic novel|audio ?(libro|book)|study guide|gu[ií]a de (estudio|lectura)|cuaderno de|^(resumen|summary|an[aá]lisis|analysis|gu[ií]a|guide) (de|of)\b|\bbox(ed)? ?set\b|\bcomplete works\b|\bbooks? collection\b|\bcollection set\b|\bseries \d+ books\b|\bestoig\b|\bestuche\b|\s\+\s|\btrilog|\btetralog|travel journal|diario de viaje|elokuvana|matkap/i
+  // Respuestas de la IA o de un catálogo coladas como si fueran títulos, y packs (espejo del backend)
+  const BASURA = /^el t[ií]tulo (oficial|en castellano|original|es\b)|no tiene (una )?traducci|^no (hay|existe) una traducci|^sin traducir\.?$|^lo lamento|no est[aá] disponible en espa|\b\d[ -]?books?\b|\b2-in-1\b|\bdumpbin\b|three complete novels|megapack/i
   const noEsObra = (title, authorName) => {
     const t = title || ''
+    if (BASURA.test(t)) return true
     if (NO_ES_OBRA.test(t) || NO_ES_OBRA.test(t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''))) return true
     const a = (authorName || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
     return a.length >= 6 && t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(a)
@@ -333,16 +373,19 @@ export default function AuthorsPage() {
     const out = []
     const byKey = new Map()
     const byIsbn = new Map()
-    const mismosNumeros = (a, b) => (a.match(/\d+/g) || []).join(',') === (b.match(/\d+/g) || []).join(',')
+    const cifras = new Map()
+    const numerosDe = (t) => { let v = cifras.get(t); if (v === undefined) cifras.set(t, v = (t.match(/\d+/g) || []).join(',')); return v }
+    const mismosNumeros = (a, b) => numerosDe(a) === numerosDe(b)
     // Título en crudo (con puntuación), sin tildes ni artículo inicial, para reconocer «Título: subtítulo», «¡Título! subtítulo» o «Título/ traducción»
-    const crudo = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
-      .replace(/^[^a-z0-9]*(el|la|los|las|un|una|the|le|les|il|l|der|die|das)\s+/, '')
-    const baseClave = (t) => normTitle(crudo(t).split(/\s*(?::|!|\?|\/|\s-\s|\s–\s|\.\s)\s*/)[0])
-    const esSubtituloDe = (corto, largo) => {
+    const memo = (f) => { const m = new Map(); return (t) => { let v = m.get(t); if (v === undefined) m.set(t, v = f(t)); return v } }
+    const crudo = memo((t) => (t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+      .replace(/^[^a-z0-9]*(el|la|los|las|un|una|the|le|les|il|l|der|die|das)\s+/, ''))
+    const baseClave = memo((t) => normTitle(crudo(t).split(/\s*(?::|!|\?|\/|\s-\s|\s–\s|\.\s)\s*/)[0]))
+    const patron = memo((corto) => {
       const ws = normTitle(corto).split(' ').filter(Boolean)
-      if (ws.length < 3) return false
-      return new RegExp('^[^a-z0-9]*' + ws.join('[^a-z0-9]+') + '\\s*[:!?/\\-–—.]').test(crudo(largo))
-    }
+      return ws.length < 3 ? null : new RegExp('^[^a-z0-9]*' + ws.join('[^a-z0-9]+') + '\\s*[:!?/\\-–—.]')
+    })
+    const esSubtituloDe = (corto, largo) => patron(corto)?.test(crudo(largo)) || false
     const parecido = (item, k) => {
       if (k.length < 6) return null
       for (const ex of out) {
@@ -428,7 +471,12 @@ export default function AuthorsPage() {
     // Grupos de títulos que son la misma obra (original + traducciones), tal como los dejó la limpieza de la bibliografía
     const grupos = (author.bibliography || []).map(it => new Set(itemTitles(it).map(normTitle).filter(Boolean)))
     const mismaObra = (t1, t2) => { const a = normTitle(t1), b = normTitle(t2); return a === b || grupos.some(g => g.has(a) && g.has(b)) }
-    const fichas = mine.filter(b => !esAnalizado(b) && !noEsObra(b.title, author.name) &&
+    // Entradas que la limpieza marcó como «no es obra suya» (antologías, de otro autor…): van al desplegable, no cuentan
+    const buenas = (author.bibliography || []).filter(i => !i.descartada)
+    const malas = (author.bibliography || []).filter(i => i.descartada)
+    const clavesMalas = new Set(malas.flatMap(itemTitles).map(normTitle))
+    buenas.flatMap(itemTitles).forEach(t => clavesMalas.delete(normTitle(t)))
+    const todasLasFichas = mine.filter(b => !esAnalizado(b) && !noEsObra(b.title, author.name) &&
       !analizados.some(a => mismaObra(a.title, b.title))).map(b => {
       const lang = (b.language || '').toLowerCase()
       const propio = !lang || IDIOMAS_PROPIOS.includes(lang)        // idioma desconocido: no se esconde
@@ -437,9 +485,13 @@ export default function AuthorsPage() {
         synopsis: b.synopsis, libro: b, ...(propio ? {} : { foreign: true, edlang: lang }),
       }
     })
+    const fichas = todasLasFichas.filter(f => !clavesMalas.has(normTitle(f.title)))
+    const fichasMalas = todasLasFichas.filter(f => clavesMalas.has(normTitle(f.title)))
+    const otras = uniqueBiblio([...fichasMalas, ...malas], author.name).filter(i => !isAlreadyInApp(i, analizados))
+      .map(i => ({ ...i, descartada: true }))
     // Las entradas de la bibliografía solo se descartan si son un libro YA ANALIZADO; las que coinciden con una ficha se unen a ella
     // (así sus alias enlazan fichas que son la misma obra en otro idioma)
-    const externas = uniqueBiblio(author.bibliography, author.name).filter(i => !isAlreadyInApp(i, analizados))
+    const externas = uniqueBiblio(buenas, author.name).filter(i => !isAlreadyInApp(i, analizados))
     const todasNo = uniqueBiblio([...fichas, ...externas], author.name).map(it => {
       const f = fichas.find(x => normTitle(x.title) === normTitle(it.title))
       return f ? { ...it, libro: f.libro } : it
@@ -450,7 +502,7 @@ export default function AuthorsPage() {
     return {
       mine, analizados, todasNo,
       noAnalizados: marcadas.filter(i => !i.foreign && !i.moderna),
-      extranjeras: marcadas.filter(i => i.foreign || i.moderna),
+      extranjeras: [...marcadas.filter(i => i.foreign || i.moderna), ...otras],
     }
   }
 
@@ -465,7 +517,10 @@ export default function AuthorsPage() {
     return c ? c.toUpperCase() : '#'
   }
   // Obras de cada autor (una sola vez por cambio de datos): recuento de la lista y filtro «con analizados»
-  const obrasPor = useMemo(() => Object.fromEntries((authors || []).map(a => [a.name, buildObras(a)])), [authors])
+  const obrasPor = useMemo(() => Object.fromEntries((authors || []).map(a => {
+    if (!cacheObras.has(a)) cacheObras.set(a, buildObras(a))
+    return [a.name, cacheObras.get(a)]
+  })), [authors])
   // Autores que cumplen la búsqueda y el estado (sin la letra: así las letras se atenúan según lo que queda)
   const candidatos = useMemo(() => {
     const q = sinTildes(consulta).trim().split(/\s+/).filter(Boolean)
@@ -636,6 +691,7 @@ export default function AuthorsPage() {
             ) : visibles.map((author, i) => (
               <motion.div
                 key={author.name}
+                data-autor={author.name}
                 className={`author-item ${
                   mergeMode
                     ? mergeSelected.find(a => a.name === author.name) ? 'merge-selected' : ''
@@ -643,7 +699,7 @@ export default function AuthorsPage() {
                 }`}
                 initial={{ opacity: 0, x: -12 }}
                 animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: i * 0.05 }}
+                transition={{ delay: Math.min(i, 8) * 0.03 }}
                 onClick={() => mergeMode ? toggleMergeSelect(author) : handleSelectAuthor(author)}
               >
                 <div className="author-avatar-sm" style={author.photo ? { backgroundImage: `url(${author.photo})`, backgroundSize: 'cover', backgroundPosition: 'center top', color: 'transparent' } : undefined}>
@@ -674,7 +730,7 @@ export default function AuthorsPage() {
             animate={{ opacity: 1, y: 0 }}
           >
             {/* Móvil: la ficha del autor ocupa toda la pantalla y se vuelve a la lista con este botón */}
-            <button className="author-back-btn" onClick={() => setSelected(null)}>
+            <button className="author-back-btn" onClick={volverALista}>
               <ArrowLeft size={16} /> Autores
             </button>
             <div className="author-detail-header">
@@ -767,7 +823,7 @@ export default function AuthorsPage() {
 
                 {(() => {
                   const IDIOMAS = { fin: 'finés', fr: 'francés', it: 'italiano', de: 'alemán', pt: 'portugués', nl: 'neerlandés', ru: 'ruso', sv: 'sueco', pl: 'polaco', fre: 'francés', fra: 'francés', eng: 'inglés', ger: 'alemán', deu: 'alemán', ita: 'italiano', por: 'portugués', dut: 'neerlandés', nld: 'neerlandés', swe: 'sueco', nor: 'noruego', dan: 'danés', pol: 'polaco', rus: 'ruso', tur: 'turco', heb: 'hebreo', gre: 'griego', ell: 'griego', cze: 'checo', ces: 'checo', hun: 'húngaro', rum: 'rumano', ron: 'rumano', jpn: 'japonés', kor: 'coreano', chi: 'chino', zho: 'chino' }
-                  const { analizados, noAnalizados, extranjeras, todasNo } = buildObras(selected)
+                  const { analizados, noAnalizados, extranjeras, todasNo } = obrasPor[selected.name] || buildObras(selected)
 
                   const tarjeta = (item, i) => {
                     const key = item.isbn || item.title
@@ -784,6 +840,7 @@ export default function AuthorsPage() {
                             ? <span className="status-pill analizado">✓ ANALIZADO</span>
                             : <span className="status-pill fuera">○ NO ANALIZADO</span>}
                           {item.foreign && <span className="status-pill fuera">Edición en {IDIOMAS[item.edlang] || item.edlang || 'otro idioma'}</span>}
+                          {item.descartada && <span className="status-pill fuera">Antología, pack u obra ajena</span>}
                           {!item.foreign && item.moderna && <span className="status-pill fuera">Edición moderna / antología</span>}
                           {item.synopsis && <p className="ref-synopsis">{item.synopsis}</p>}
                         </div>
@@ -833,7 +890,7 @@ export default function AuthorsPage() {
                       })()}
                       {biblioFilter !== 'analyzed' && extranjeras.length > 0 && (
                         <details style={{ marginTop: '1.5rem' }}>
-                          <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Ediciones en otros idiomas y ediciones modernas ({extranjeras.length})</summary>
+                          <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Otros idiomas, ediciones modernas y antologías ({extranjeras.length})</summary>
                           <div className="refs-grid" style={{ marginTop: '0.75rem' }}>{extranjeras.map(tarjeta)}</div>
                         </details>
                       )}
@@ -842,6 +899,10 @@ export default function AuthorsPage() {
                 })()}
               </div>
             )}
+
+            <button className="author-back-btn author-back-bottom" onClick={volverALista}>
+              <ArrowLeft size={16} /> Volver a Autores
+            </button>
           </motion.div>
         ) : null}
       </div>

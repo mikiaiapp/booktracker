@@ -1565,7 +1565,7 @@ async def list_authors(
         .subquery()
     )
     result = await db.execute(
-        select(Book.author, Book.author_bio, Book.author_bibliography,
+        select(Book.author, Book.author_bio,
                Book.id, Book.title, Book.cover_local, Book.cover_url, Book.year, Book.status,
                Book.phase3_done, Book.isbn, Book.synopsis, Book.author_photo, Book.author_years, Book.language)
         .where(
@@ -1575,6 +1575,16 @@ async def list_authors(
         .order_by(Book.author, Book.phase3_done.desc(), Book.status)
     )
     rows = result.all()
+
+    # La bibliografía está copiada en cada libro del autor: se lee una sola por autor (leerlas todas tardaba muchísimo)
+    una_por_autor = (
+        select(func.min(Book.id))
+        .where(Book.author_bibliography.isnot(None), func.length(Book.author_bibliography) > 4)
+        .group_by(Book.author)
+    )
+    bibliografias = dict((await db.execute(
+        select(Book.author, Book.author_bibliography).where(Book.id.in_(una_por_autor))
+    )).all())
 
     authors: dict = {}
     for row in rows:
@@ -1594,8 +1604,8 @@ async def list_authors(
         if not authors[author]["years"] and row.author_years:
             authors[author]["years"] = row.author_years
 
-        if not authors[author]["bibliography"] and row.author_bibliography:
-            raw_biblio = row.author_bibliography or []
+        if not authors[author]["bibliography"] and bibliografias.get(author):
+            raw_biblio = bibliografias[author]
             biblio = []
             for item in raw_biblio:
                 if isinstance(item, str):
@@ -1613,6 +1623,7 @@ async def list_authors(
                         "isbns":     item.get("isbns") or [],
                         "foreign":   bool(item.get("foreign")),
                         "edlang":    item.get("edlang") or "",
+                        "descartada": bool(item.get("descartada")),
                     })
             # Ordenar: más recientes primero
             biblio.sort(key=lambda x: x.get("year") or 0, reverse=True)
