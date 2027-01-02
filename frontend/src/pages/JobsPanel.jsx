@@ -209,6 +209,10 @@ export default function JobsPanel() {
           <div key={t.id} className="job-row">
             <div className="job-row-top"><strong>{t.nombre}</strong><Estado estado={t.estado} /></div>
             <p className="job-nota">{t.detalle}{t.estado === 'esperando cuota' && t.reintento ? ` · próximo intento sobre las ${t.reintento}` : ''}{t.actualizado ? ` · actualizado a las ${t.actualizado}` : ''}</p>
+            <button className="premium-btn secondary" style={{ justifyContent: 'center' }}
+              onClick={() => window.confirm(`Se vuelve a ejecutar «${t.nombre}» ahora. Retoma lo que falte. ¿Continuar?`) && accion(() => analysisAPI.reanudarPasada(t.id), 'Lanzada: aparecerá en «Haciendo ahora» en unos segundos.')}>
+              Volver a ejecutar ahora
+            </button>
           </div>
         ))}
       </section>
