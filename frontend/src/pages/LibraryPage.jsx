@@ -347,9 +347,13 @@ export default function LibraryPage() {
     return () => clearInterval(queueIntervalRef.current)
   }, [refreshQueue])
 
-  const queueTotal       = (queueState?.active ? 1 : 0) + (queueState?.queue?.length || 0)
   const legacyProcessing = books.filter(b => PROCESSING_STATUSES.includes(b.status))
-  const queueCount       = Math.max(queueTotal, legacyProcessing.length)
+  // Mismo recuento que el panel de la cola: el activo, los de la cola y los que figuran «en proceso» sin estar en ella (sin repetir)
+  const queueCount       = new Set([
+    queueState?.active,
+    ...(queueState?.queue || []).map(e => e.book_id),
+    ...legacyProcessing.map(b => b.id),
+  ].filter(Boolean)).size
   // Solo consideramos "activo" si hay algo en el worker real o un libro legacy en estado de trabajo directo
   const queueIsActive    = !!queueState?.active || legacyProcessing.some(b => 
     !['uploaded', 'queued'].includes(b.status)
