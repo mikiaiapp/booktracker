@@ -23,6 +23,9 @@
 ### 🔒 Archivos con DRM o texto ilegible
 - Al detectar la estructura, el análisis **comprueba si el archivo tiene DRM** (EPUB con `rights.xml` o capítulos/imágenes cifrados; PDF con contraseña) **o si el texto extraído es ilegible** (menos del 70 % de letras), y se detiene con un mensaje claro («Sube una copia sin DRM») en lugar de resumir basura y gastar cuota de IA. La ofuscación de fuentes del EPUB no cuenta como DRM. No se intenta quitar ninguna protección.
 
+### 👤 Autores en dos columnas (móvil)
+- En el móvil la lista de autores es una **rejilla de dos columnas** con la foto grande y el nombre debajo; con un autor abierto, la rejilla se recorta al 44 % de la pantalla para que se vea su ficha.
+
 ### 👤 Autores: foto grande, volver al autor y variantes del mismo libro
 - **Foto del autor más grande**: retrato de 60×76 px en la lista (antes un círculo de 36) y de 120×150 en su ficha (se quita la foto pequeña duplicada de la biografía).
 - **Al volver atrás desde un libro, se sigue en el autor** (y en la misma pestaña Todos / Analizados / No analizados) en lugar de ir a la Biblioteca: el botón de la ficha del libro pone «‹ Autor» cuando se llegó desde un autor, y la selección se recuerda también en la sesión (`authors_nav`).
