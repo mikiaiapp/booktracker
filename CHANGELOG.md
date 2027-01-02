@@ -4,6 +4,9 @@
 
 ## [2.14.0] - 2027-01-02
 
+### 🧹 Pestaña Trabajos retirada
+- Terminado el formato nuevo (1745 de 1745 capítulos con «Apunte») y la revisión de autores, se quita la pestaña **Trabajos** de Ajustes y sus rutas. Se mantienen los arreglos de la cola (no aborta libros completos, reintentos, pasadas lentas al final, recuperación tras reinicio) y los avisos.
+
 ### 🔧 Cola del formato nuevo
 - Trabajos muestra el nombre del autor (etiqueta AUTOR) cuando la fase de autor corre a través de un libro, y tras un reinicio se retoma la fase de autor en curso.
 - Migración única `autores_v3`: encola la fase de autor (foto y biografía) de los autores a los que les falta alguna y deja la limpieza de bibliografías con IA para cuando la cola de libros esté vacía.

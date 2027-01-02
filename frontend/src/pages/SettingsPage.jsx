@@ -1,17 +1,15 @@
 import React from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, LogOut, ShieldCheck, Cpu, Activity } from 'lucide-react'
+import { ArrowLeft, LogOut, ShieldCheck, Cpu } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import ProfilePage from './ProfilePage'
 import APISettingsPage from './APISettingsPage'
-import JobsPanel from './JobsPanel'
 import './SettingsPage.css'
 
 // Una sola entrada para todo: cuenta y seguridad (contraseña, 2FA, Face ID, atajo) e inteligencia artificial
 const TABS = [
   { id: 'cuenta', label: 'Cuenta y seguridad', icon: ShieldCheck },
   { id: 'ia', label: 'Inteligencia artificial', icon: Cpu },
-  { id: 'trabajos', label: 'Trabajos', icon: Activity },
 ]
 
 export default function SettingsPage() {
@@ -19,7 +17,7 @@ export default function SettingsPage() {
   const logout = useAuthStore(s => s.logout)
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const tab = ['ia', 'trabajos'].includes(params.get('tab')) ? params.get('tab') : 'cuenta'
+  const tab = ['ia'].includes(params.get('tab')) ? params.get('tab') : 'cuenta'
 
   const handleLogout = () => { logout(); navigate('/login') }
 
@@ -64,7 +62,7 @@ export default function SettingsPage() {
       </div>
 
       <div className="settings-body">
-        {tab === 'ia' ? <APISettingsPage embedded /> : tab === 'trabajos' ? <JobsPanel /> : <ProfilePage embedded />}
+        {tab === 'ia' ? <APISettingsPage embedded /> : <ProfilePage embedded />}
       </div>
     </div>
   )
