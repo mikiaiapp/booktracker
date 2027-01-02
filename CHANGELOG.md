@@ -30,6 +30,7 @@
 - **«Noche de trabajo» renueva solo los autores con problemas**: sin biografía o con menos de 1.000 caracteres, bibliografía sin unificar, de más de 120 obras o con menos del 30 % con año y portada.
 - **El ↻ de un capítulo ya usa la cola de proceso**: pone el capítulo como pendiente y reanuda el libro (este y los demás pendientes, uno tras otro, con espera si no hay cuota). Antes lanzaba una tarea suelta sin cola ni espera por cuota, y un fallo dejaba el libro en error.
 - **Corregido: la fase se daba por fallida por cuota en una hora.** Tras 60 reintentos con esperas de ~1 minuto, 5 libros quedaron «A medias» y la cola pasó al siguiente. Ahora las esperas crecen (2, 4, 6… hasta 30 min) y el límite es de 200 reintentos (más de dos días). Pulsar de nuevo «Noche de trabajo» reanuda solo los capítulos pendientes de cada libro.
+- **«Noche de trabajo» ya no rehace libros enteros**: solo completa los capítulos pendientes y renueva los autores con problemas (ya se rehicieron todos los libros; así se puede pulsar sin riesgo).
 - **«Noche de trabajo: rehacer todo»** (Ajustes → IA): pone en la cola, uno tras otro, la biografía y bibliografía de cada autor y los resúmenes de capítulos de cada libro (los ya rehechos solo completan lo pendiente; se reconocen porque llevan «Apunte»). Sin cuota de IA, la cola espera y sigue sola. Recalcula el estado de los libros que se quedaron en «queued» sin estarlo.
 
 ### 🧭 Estado real de un libro

@@ -318,9 +318,6 @@ async def resummarize_all(
             b.error_msg = None
             q_enqueue(current_user.id, b.id, b.title, phases=["3"], force=False)
             completar += 1
-        elif nuevos == 0 and hechos:       # ni un solo «Apunte»: nunca se rehízo
-            q_enqueue(current_user.id, b.id, b.title, phases=["3"], force=True)
-            rehacer += 1
     await db.commit()
     return {"status": "ok", "autores": autores, "rehacer": rehacer, "completar": completar, "enqueued": autores + rehacer + completar}
 
