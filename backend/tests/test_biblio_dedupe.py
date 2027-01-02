@@ -205,3 +205,16 @@ class Descartes(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FormatoDelResumen(unittest.TestCase):
+    def test_necesita_estilo(self):
+        from types import SimpleNamespace as N
+        from app.workers.tasks import _necesita_estilo
+        base = dict(raw_text="x" * 500, summary_status="done")
+        largo = "Elena entra en el piso y encuentra la nota. " * 3
+        self.assertTrue(_necesita_estilo(N(summary=largo, **base)))                                  # sin Apunte
+        self.assertTrue(_necesita_estilo(N(summary="En este capítulo Elena entra. Apunte: algo. " + largo, **base)))   # empieza mal
+        self.assertFalse(_necesita_estilo(N(summary=largo + "\n\nApunte: pista importante.", **base)))
+        self.assertFalse(_necesita_estilo(N(summary=largo, raw_text="corto", summary_status="done")))   # sin texto
+        self.assertFalse(_necesita_estilo(N(summary=largo, raw_text="x" * 500, summary_status="skipped")))

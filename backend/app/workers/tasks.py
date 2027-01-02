@@ -73,6 +73,16 @@ async def _get_user_api_keys(user_id: str, book_id: str = None) -> dict:
     return {}
 
 
+INICIO_ANALITICO = re.compile(r"^\s*(en (este|el) cap[ií]tulo|el cap[ií]tulo|este cap[ií]tulo|el texto (corresponde|de este))", re.I)
+
+
+def _necesita_estilo(c) -> bool:
+    """Resumen con el formato antiguo: sin el «Apunte» final o que empieza con «En este capítulo…». Hay que rehacerlo."""
+    s = c.summary or ""
+    return (len((c.raw_text or "").strip()) >= 200 and c.summary_status in ("done", "pending") and len(s) > 50
+            and ("Apunte:" not in s or bool(INICIO_ANALITICO.match(s))))
+
+
 def _chapter_settled(c) -> bool:
     """Capítulo que ya no necesita trabajo: resumido, sin contenido o fallado de forma definitiva."""
     if c.summary_status in ("done", "skipped", "error"):
@@ -383,7 +393,7 @@ def process_book_phase2(self, user_id: str, book_id: str, chain: bool = True, fo
 
 # FASE 3: RESUMENES DE CAPITULOS
 @celery_app.task(name="process_book_phase3", bind=True)
-def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, force: bool = False):
+def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, force: bool = False, restyle: bool = False):
     from app.workers.queue_manager import update_progress, on_done
 
     async def _p3():
@@ -404,7 +414,7 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                 keys = await _get_user_api_keys(user_id, book_id)
                 char_limit, max_group = await batch_limits(keys)
 
-                if force and self.request.retries == 0:  # tras una espera por cuota no se rehace lo ya hecho
+                if force and not restyle and self.request.retries == 0:  # tras una espera por cuota no se rehace lo ya hecho
                     for c in chaps:
                         if c.summary_status in ("done", "error"):
                             c.summary_status = "pending"
@@ -419,7 +429,12 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                         c.summary_status = "skipped"
                 await db.commit()
 
-                pending = [c for c in chaps if not _chapter_settled(c)]
+                if restyle:
+                    # Solo los capítulos con el formato antiguo; el libro sigue «analizado» mientras tanto y, si la IA falla, se
+                    # conserva el resumen que había
+                    pending = [c for c in chaps if _necesita_estilo(c)]
+                else:
+                    pending = [c for c in chaps if not _chapter_settled(c)]
 
                 # La sinopsis no espera a los resúmenes: tiendas online y, si no, los primeros capítulos
                 await _ensure_synopsis(db, book, keys, user_id, book_id)
@@ -511,6 +526,8 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                             if res:
                                 store(ch, res)
                                 last_model = model_used
+                            elif restyle:
+                                ch.summary_status = "done"     # se queda el resumen anterior
                             else:
                                 # Sin respuesta de ningún modelo: el capítulo sigue pendiente y la fase se pausa y se reintenta;
                                 # solo tras 3 rondas fallidas se da por fallado de forma definitiva

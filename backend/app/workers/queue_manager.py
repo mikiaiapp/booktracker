@@ -286,6 +286,7 @@ def _launch(uid: str, book_id: str, phases: list, title: str = "", force: bool =
         "1": lambda: process_book_phase1.delay(uid, book_id, chain=True, force=force),
         "2": lambda: process_book_phase2.delay(uid, book_id, chain=True, force=force),
         "3": lambda: process_book_phase3.delay(uid, book_id, chain=True, force=force),
+        "3r": lambda: process_book_phase3.delay(uid, book_id, chain=True, force=True, restyle=True),   # rehacer al formato nuevo
         "4": lambda: process_book_phase4.delay(uid, book_id, chain=True, force=force),
         "5": lambda: process_book_phase5.delay(uid, book_id, chain=True, force=force),
         "6": lambda: process_book_phase6.delay(uid, book_id, force=force),

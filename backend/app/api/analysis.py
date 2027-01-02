@@ -250,6 +250,32 @@ async def resummarize_book(
     return {"status": "enqueued", "book_id": book_id}
 
 
+async def _encolar_restyle(uid: str, db) -> int:
+    """Pone en la cola (fase 3r) los libros con capítulos cuyo resumen tiene el formato antiguo: sin «Apunte» o con «En este capítulo…»."""
+    from app.workers.queue_manager import enqueue as q_enqueue
+    from sqlalchemy import func as F, or_ as OR
+    n = 0
+    libros = (await db.execute(select(Book).order_by(Book.title))).scalars().all()
+    for b in libros:
+        if getattr(b, "shared_by_user_id", None) is not None or b.status in ("shell", "shell_error"):
+            continue
+        if not b.file_path or str(b.file_path).lower() in ("none", "null"):
+            continue
+        viejos = (await db.execute(select(F.count(Chapter.id)).where(
+            Chapter.book_id == b.id,
+            Chapter.summary_status.in_(["done", "pending"]),
+            F.length(F.coalesce(Chapter.raw_text, "")) >= 200,
+            F.length(F.coalesce(Chapter.summary, "")) > 50,
+            OR(~Chapter.summary.like("%Apunte:%"),
+               F.lower(Chapter.summary).like("en este cap%"), F.lower(Chapter.summary).like("en el cap%"),
+               F.lower(Chapter.summary).like("el cap%"), F.lower(Chapter.summary).like("este cap%")),
+        ))).scalar() or 0
+        if viejos:
+            q_enqueue(uid, b.id, b.title, phases=["3r"], force=False)
+            n += 1
+    return n
+
+
 @router.post("/resummarize-all")
 async def resummarize_all(
     current_user: User = Depends(get_current_user),
@@ -314,8 +340,9 @@ async def resummarize_all(
             b.error_msg = None
             q_enqueue(current_user.id, b.id, b.title, phases=["3"], force=False)
             completar += 1
+    restyle = await _encolar_restyle(current_user.id, db)
     await db.commit()
-    return {"status": "ok", "autores": autores, "arreglo_autores": True, "rehacer": rehacer, "completar": completar, "enqueued": autores + rehacer + completar}
+    return {"status": "ok", "restyle": restyle, "autores": autores, "arreglo_autores": True, "rehacer": rehacer, "completar": completar, "enqueued": autores + rehacer + completar}
 
 
 @router.post("/fill-years")
@@ -381,6 +408,17 @@ async def get_queue_state(
         if book and book.status == "complete":
             on_done(current_user.id, active_id)
             state = get_state(current_user.id) # Refrescar estado tras limpieza
+
+    # Migración única (pedida por Miki el 2/1/2027): rehacer al formato nuevo («Apunte» final) los resúmenes antiguos. Se lanza sola la
+    # primera vez que se abre la app tras el despliegue; después ya no se repite.
+    try:
+        from app.workers.queue_manager import _r as _rr
+        if _rr().set(f"btq:{current_user.id}:migr:apunte_v1", "1", nx=True):
+            n = await _encolar_restyle(current_user.id, db)
+            print(f"[MIGRACIÓN] Formato «Apunte»: {n} libros en cola")
+            state = get_state(current_user.id)
+    except Exception as e:
+        print(f"[MIGRACIÓN] {e}")
 
     # Regla: un libro «en proceso» SIEMPRE está en la cola (activo o esperando). Si no lo está (reinicios, cola perdida…), quedó
     # huérfano y se vuelve a encolar enseguida. Como mucho una comprobación cada 30 s y un reintento por libro cada 30 min.

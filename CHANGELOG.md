@@ -30,6 +30,11 @@
 ### 🔒 Archivos con DRM o texto ilegible
 - Al detectar la estructura, el análisis **comprueba si el archivo tiene DRM** (EPUB con `rights.xml` o capítulos/imágenes cifrados; PDF con contraseña) **o si el texto extraído es ilegible** (menos del 70 % de letras), y se detiene con un mensaje claro («Sube una copia sin DRM») en lugar de resumir basura y gastar cuota de IA. La ofuscación de fuentes del EPUB no cuenta como DRM. No se intenta quitar ninguna protección.
 
+### 📝 Todos los resúmenes al formato nuevo («Apunte»)
+- Se rehacen los capítulos con el **formato antiguo**: los que no terminan con el «Apunte» o empiezan con «En este capítulo…» (ahora 1.074 capítulos de 31 libros). Nueva fase de cola `3r` (`restyle`): solo toca esos capítulos, el libro sigue «analizado» mientras tanto y, si la IA falla, se conserva el resumen anterior. Sin cuota, la cola espera y sigue sola.
+- **Se lanza sola una vez** la primera vez que se abre la app tras el despliegue (migración `apunte_v1`), y «Noche de trabajo» también la incluye por si queda algo.
+- Corregido un fallo de fondo: un capítulo «pendiente» que aún conservaba su texto antiguo contaba como resumido, así que el «rehacer» forzado no lo repetía.
+
 ### 🧹 Autores sin botones de mantenimiento
 - Se quitan de la cabecera de Autores los botones **«Limpiar duplicados»** y **«Fusionar autores»** (los duplicados y las traducciones los resuelve ahora «Noche de trabajo: arreglar autores»). El código de fusión sigue en el servidor por si hace falta.
 
