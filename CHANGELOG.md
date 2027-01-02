@@ -34,7 +34,7 @@
 - Se quitan de la cabecera de Autores los botones **«Limpiar duplicados»** y **«Fusionar autores»** (los duplicados y las traducciones los resuelve ahora «Noche de trabajo: arreglar autores»). El código de fusión sigue en el servidor por si hace falta.
 
 ### 👤 Ficha del autor con cabecera fija (móvil)
-- Arriba de la ficha queda fija una **cabecera con «‹ Autores» y el nombre del autor** mientras se desplaza por su biografía y sus libros, para volver atrás en cualquier momento.
+- Arriba de la ficha queda fija una **cabecera con «‹ Autores» y el nombre del autor** mientras se desplaza por su biografía y sus libros, para volver atrás en cualquier momento. La barra es `position: fixed` y cubre también la zona de la hora (área segura del iPhone, `env(safe-area-inset-top)`): como `sticky`, el texto pasaba por encima de ella.
 
 ### 🧩 Mismo libro en varios idiomas: lo resuelve el botón
 - La IA de la limpieza ve **toda la bibliografía de un autor de una vez** (hasta 350 títulos, antes trozos de 80 que separaban las traducciones), con el **año** y el **idioma** de cada título y **con los libros de tu biblioteca** (fichas incluidas). Agrupa la obra con su traducción (*The Da Vinci Code* / *El código Da Vinci*, *El último secreto* / *El secreto de los secretos*, *El gran engany* / *La conspiración*).

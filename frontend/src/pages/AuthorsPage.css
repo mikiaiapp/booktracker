@@ -731,19 +731,23 @@
     padding: 0; margin: 0;
   }
   /* Cabecera fija: volver + nombre del autor (deja sitio a la derecha para el botón de usuario) */
+  /* Barra fija pegada al borde superior de la pantalla, por encima del texto y también de la zona de la hora (área segura del iPhone):
+     antes era «sticky» y el texto pasaba por encima de ella */
   .author-sticky-bar {
-    position: sticky; top: 0; z-index: 30;
+    position: fixed; top: 0; left: 0; right: 0; z-index: 40;
     display: flex; align-items: center; gap: 0.9rem;
     background: var(--cream, #faf7f2);
-    padding: 0.7rem 4.2rem 0.7rem 0; margin-bottom: 0.5rem;
+    padding: calc(env(safe-area-inset-top, 0px) + 0.6rem) 4.5rem 0.6rem 1.25rem;
     border-bottom: 1px solid var(--paper-dark, #ede6d6);
+    box-sizing: border-box;
   }
   .author-sticky-name {
     font-family: Georgia, serif; font-size: 15px; color: #0d0d0d;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
   }
   .author-back-bottom { display: flex; justify-content: center; width: 100%; padding: 0.75rem; margin-top: 0.5rem; border: 1.5px solid var(--gold, #c9a96e); border-radius: 10px; }
-  .authors-page.con-detalle { padding-top: 1rem; }
+  /* hueco para la barra fija */
+  .authors-page.con-detalle { padding-top: calc(env(safe-area-inset-top, 0px) + 3.6rem); }
   .authors-page.con-detalle .author-detail { border: none; padding: 0.25rem 0 1.5rem; background: transparent; }
 }
 
