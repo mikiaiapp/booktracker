@@ -92,6 +92,29 @@ def job_set(uid: str, name: str, estado: str, detalle: str = "", **extra):
         avisar_cuota_vuelta(uid)
 
 
+def lanzar_pasadas_pendientes(uid: str):
+    """Cuando la cola de libros queda vacía, lanza las pasadas de autores que cedieron el turno (son las lentas: van al final)."""
+    try:
+        r = _r()
+        if not r.get(_pk(uid)) and (r.get(_ak(uid)) or r.llen(_qk(uid))):
+            return
+        if not r.set(f"btq:{uid}:lanzar_pasadas", "1", nx=True, ex=60):
+            return
+        from app.workers.tasks import fix_authors_task, fill_years_task
+        fa, fy = job_get(uid, "fix_authors") or {}, job_get(uid, "fill_years") or {}
+        esp_fa, esp_fy = bool(fa.get("espera_cola")), bool(fy.get("espera_cola"))
+        if esp_fa:
+            job_set(uid, "fix_authors", "en cola", "Lanzada: la cola de libros ha terminado", espera_cola=False)
+            if esp_fy:
+                job_set(uid, "fill_years", "en cola", "Se ejecuta al terminar el arreglo de autores", espera_cola=False)
+            fix_authors_task.apply_async(args=[uid], link=fill_years_task.si(uid) if esp_fy else None)
+        elif esp_fy:
+            job_set(uid, "fill_years", "en cola", "Lanzada: la cola de libros ha terminado", espera_cola=False)
+            fill_years_task.delay(uid)
+    except Exception as e:
+        print(f"[COLA] Pasadas pendientes: {type(e).__name__}")
+
+
 def _avisar(evento: str, uid: str, titulo: str, cuerpo: str = ""):
     try:
         from app.services.notificar import notificar_fondo
@@ -276,8 +299,10 @@ def _avisar_fin(uid: str, book_id: str):
                 await notificar(uid, "libro_completo", f"«{titulo}» ya está analizado", "Resúmenes, personajes, mapa y podcast listos.", book_id)
             elif estado in ("error", "shell_error") and _r().set(f"btq:{uid}:notif:{book_id}:err", "1", nx=True, ex=900):
                 await notificar(uid, "libro_error", f"«{titulo}» ha fallado", err[:300], book_id)
-            if not _r().get(_ak(uid)) and not _r().llen(_qk(uid)) and _r().set(f"btq:{uid}:notif:vacia", "1", nx=True, ex=600):
-                await notificar(uid, "cola_vacia", "La cola de análisis está vacía", "No queda ningún libro por procesar.")
+            if not _r().get(_ak(uid)) and not _r().llen(_qk(uid)):
+                lanzar_pasadas_pendientes(uid)    # lo lento (autores) empieza cuando los libros han terminado
+                if _r().set(f"btq:{uid}:notif:vacia", "1", nx=True, ex=600):
+                    await notificar(uid, "cola_vacia", "La cola de análisis está vacía", "No queda ningún libro por procesar.")
 
         threading.Thread(target=lambda: asyncio.run(_run()), daemon=True).start()
     except Exception as e:

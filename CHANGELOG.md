@@ -5,6 +5,7 @@
 ## [2.14.0] - 2027-01-02
 
 ### 🔧 Cola del formato nuevo
+- Corrección: las pasadas de autores ya no se reprograman con espera (bloqueaban la cola de libros); terminan y se relanzan solas cuando la cola de libros se vacía.
 - Orden de trabajo de más rápido a más lento: primero los libros (menos capítulos pendientes antes) y las pasadas de autores al final, cuando la cola de libros esté vacía. Trabajos con anillo de progreso, minutos estimados por libro y ritmo.
 - Trabajos: botón para detener una pasada de autores (que ocupa el único hueco del worker) y darla por reanudable más tarde.
 - **Arreglo importante:** la consulta de la cola daba por terminado el libro en marcha si ya estaba completo (los del formato nuevo, autores o podcast), saltaba al siguiente y abortaba el trabajo sin hacer nada; por eso la cola «pasaba muy rápido». Ahora solo limpia restos viejos (sin novedades desde hace 15 min y sin trabajo propio en marcha).

@@ -486,7 +486,7 @@ async def jobs_panel(
     nombres = {"fix_authors": "Arreglar autores", "fill_years": "Completar carátulas, sinopsis y años"}
     trabajos = []
     for k, d in (jobs_all(current_user.id) or {}).items():
-        trabajos.append({"id": k, "nombre": nombres.get(k, k), "estado": d.get("estado"), "detalle": d.get("detalle"),
+        trabajos.append({"id": k, "nombre": nombres.get(k, k), "estado": d.get("estado"), "detalle": d.get("detalle"), "espera": bool(d.get("espera_cola")),
                          "actualizado": hora_local(d.get("ts")) if d.get("ts") else None,
                          "reintento": hora_local(d["reintento_ts"]) if d.get("reintento_ts") else None,
                          "reintentos": d.get("reintentos")})
@@ -497,7 +497,7 @@ async def jobs_panel(
     tareas_de = {"fix_authors": "fix_authors_task", "fill_years": "fill_years_task"}
     vivas = {t["nombre"] for t in worker["activas"]} | set(worker.get("reservadas_nombres", []))
     for t in trabajos:
-        if worker["vivo"] and t["estado"] in ("ejecutando", "en cola") and tareas_de.get(t["id"]) not in vivas:
+        if worker["vivo"] and t["estado"] in ("ejecutando", "en cola") and not t.get("espera") and tareas_de.get(t["id"]) not in vivas:
             t["estado"] = "interrumpido"
     return {"ia": ia, "cola": cola, "resumenes": resumenes, "autores": a, "trabajos": trabajos, "worker": worker, "ahora": hora_local()}
 
@@ -516,7 +516,7 @@ async def relanzar_cola(current_user: User = Depends(get_current_user), db: Asyn
         from app.workers.tasks import fix_authors_task, fill_years_task
         vivas = {t["nombre"] for t in w["activas"]} | set(w["reservadas_nombres"])
         for nombre, d in (jobs_all(current_user.id) or {}).items():
-            if d.get("estado") in ("ejecutando", "en cola"):
+            if d.get("estado") in ("ejecutando", "en cola") and not d.get("espera_cola"):
                 if nombre == "fix_authors" and "fix_authors_task" not in vivas:
                     fix_authors_task.apply_async(args=[current_user.id])
                     relanzados.append(nombre)
@@ -637,6 +637,9 @@ async def _migraciones(current_user, db):
             n = await _encolar_restyle(current_user.id, db)
             if n:
                 print(f"[COLA] Cola parada con resúmenes por hacer: {n} libros vuelven a la cola")
+            else:
+                from app.workers.queue_manager import lanzar_pasadas_pendientes
+                lanzar_pasadas_pendientes(current_user.id)   # no quedan libros: toca lo lento
     except Exception as e:
         print(f"[COLA] Autorreparación del formato nuevo: {e}")
 
