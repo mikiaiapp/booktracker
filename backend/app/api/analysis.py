@@ -285,20 +285,26 @@ async def resummarize_all(
         q_enqueue(current_user.id, b.id, f"Autor: {b.author}", phases=["7f"], force=False)
         autores += 1
 
-    # 2) Resúmenes
+    # 2) Resúmenes. Un libro con capítulos pendientes REANUDA (solo esos: los ya hechos son del estilo nuevo, porque al rehacer
+    #    se reinician todos y se van rehaciendo); uno sin ninguno pendiente y con solo resúmenes antiguos se rehace entero.
     rehacer = completar = 0
     for b in propios:
         tot = (await db.execute(select(F.count(Chapter.id)).where(Chapter.book_id == b.id))).scalar() or 0
         if not tot:
             continue
         hechos = (await db.execute(select(F.count(Chapter.id)).where(Chapter.book_id == b.id, Chapter.summary_status == "done"))).scalar() or 0
+        pend = (await db.execute(select(F.count(Chapter.id)).where(
+            Chapter.book_id == b.id,
+            F.length(F.coalesce(Chapter.raw_text, "")) >= 200,
+            Chapter.summary_status.notin_(["done", "skipped"])))).scalar() or 0
         nuevos = (await db.execute(select(F.count(Chapter.id)).where(Chapter.book_id == b.id, Chapter.summary.like("%Apunte:%")))).scalar() or 0
-        ya_rehecho = hechos and nuevos / hechos >= 0.15      # el estilo antiguo nunca llevaba «Apunte»
-        if ya_rehecho:
-            if hechos < tot:      # rehecho pero con capítulos pendientes: solo esos
-                q_enqueue(current_user.id, b.id, b.title, phases=["3"], force=False)
-                completar += 1
-        else:
+        if pend > 0:
+            b.phase3_done = False          # si no, la fase se da por hecha y no hace nada
+            b.status = "incomplete"
+            b.error_msg = None
+            q_enqueue(current_user.id, b.id, b.title, phases=["3"], force=False)
+            completar += 1
+        elif nuevos == 0 and hechos:       # ni un solo «Apunte»: nunca se rehízo
             q_enqueue(current_user.id, b.id, b.title, phases=["3"], force=True)
             rehacer += 1
     await db.commit()

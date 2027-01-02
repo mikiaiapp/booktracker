@@ -19,7 +19,7 @@ from app.core.config import settings
 
 MAX_DISPATCH_TRIES = 3     # veces que se reintenta una fase que no llega a completarse
 MAX_CHAPTER_TRIES = 3      # intentos por capítulo antes de darlo por fallido
-MAX_QUOTA_RETRIES = 60     # esperas por cuota agotada antes de rendirse
+MAX_QUOTA_RETRIES = 200    # esperas por cuota agotada antes de rendirse (con espera creciente: más de dos días)
 
 
 class QuotaRetry(Exception):
@@ -189,8 +189,11 @@ def _run_phase(task, phase: str, user_id: str, book_id: str, coro_fn):
                 async for db in get_user_db(user_id):
                     await _fail(db, user_id, book_id, phase, "IA sin cuota durante demasiado tiempo")
             return run_async(_giveup())
-        print(f"[WORKER] Reintentando {phase} en {qr.wait_seconds}s por cuota.")
-        raise task.retry(exc=qr, countdown=qr.wait_seconds, max_retries=MAX_QUOTA_RETRIES)
+        # Espera creciente (2, 4, 6… hasta 30 min): con esperas cortas, 60 reintentos se agotaban en una hora y la fase
+        # se daba por fallida en mitad de la noche
+        espera = max(int(qr.wait_seconds), min(1800, 120 * (task.request.retries + 1)))
+        print(f"[WORKER] Reintentando {phase} en {espera}s por cuota (reintento {task.request.retries + 1}).")
+        raise task.retry(exc=qr, countdown=espera, max_retries=MAX_QUOTA_RETRIES)
 
 
 async def _get_summaries_text(db, book_id):
