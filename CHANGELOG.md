@@ -23,6 +23,12 @@
 ### 🔒 Archivos con DRM o texto ilegible
 - Al detectar la estructura, el análisis **comprueba si el archivo tiene DRM** (EPUB con `rights.xml` o capítulos/imágenes cifrados; PDF con contraseña) **o si el texto extraído es ilegible** (menos del 70 % de letras), y se detiene con un mensaje claro («Sube una copia sin DRM») en lugar de resumir basura y gastar cuota de IA. La ofuscación de fuentes del EPUB no cuenta como DRM. No se intenta quitar ninguna protección.
 
+### 🔎 Buscador y filtros de autores
+- **Buscador** por nombre o apellido (sin tildes, varias palabras en cualquier orden: «ruiz zafon», «tracy brian»).
+- **Filtro por inicial del apellido** (A-Z y #): las letras sin ningún autor —con la búsqueda y el estado actuales— salen **atenuadas**; pulsar la letra activa la quita.
+- **Estado**: Todos · Con analizados · Sin analizar. Contador «N de M autores» y «Quitar filtros».
+- La lista pasa a ordenarse **por apellido** (antes, por nombre de pila).
+
 ### 👤 Ficha del autor a pantalla completa (móvil)
 - En el móvil, al abrir un autor su ficha (foto, biografía y libros) **ocupa toda la pantalla**, sin la rejilla encima, con un botón **«‹ Autores»** arriba para volver a la lista. Si vienes de un libro, se abre directamente su ficha.
 

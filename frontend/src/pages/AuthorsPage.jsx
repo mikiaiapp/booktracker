@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react'
+import React, { useEffect, useState, useCallback, useMemo } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import toast from 'react-hot-toast'
@@ -421,6 +421,38 @@ export default function AuthorsPage() {
     }
   }
 
+  // ── Buscador y filtros de la lista de autores ──
+  const [consulta, setConsulta] = useState('')
+  const [letra, setLetra] = useState(null)          // inicial del apellido
+  const [estadoAutor, setEstadoAutor] = useState('todos')   // 'todos' | 'analizados' | 'sin'
+  const sinTildes = (t) => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const apellidoDe = (name) => (name || '').trim().split(/\s+/).slice(-1)[0] || ''
+  const inicialDe = (name) => {
+    const c = sinTildes(apellidoDe(name)).replace(/[^a-z]/g, '')[0]
+    return c ? c.toUpperCase() : '#'
+  }
+  // Obras de cada autor (una sola vez por cambio de datos): recuento de la lista y filtro «con analizados»
+  const obrasPor = useMemo(() => Object.fromEntries((authors || []).map(a => [a.name, buildObras(a)])), [authors])
+  // Autores que cumplen la búsqueda y el estado (sin la letra: así las letras se atenúan según lo que queda)
+  const candidatos = useMemo(() => {
+    const q = sinTildes(consulta).trim().split(/\s+/).filter(Boolean)
+    return (authors || []).filter(a => {
+      const n = sinTildes(a.name)
+      if (q.length && !q.every(w => n.includes(w))) return false      // todas las palabras, en cualquier orden (nombre o apellido)
+      const o = obrasPor[a.name]
+      if (estadoAutor === 'analizados' && !(o?.analizados.length > 0)) return false
+      if (estadoAutor === 'sin' && (o?.analizados.length > 0)) return false
+      return true
+    })
+  }, [authors, consulta, estadoAutor, obrasPor])
+  const letrasConAutor = useMemo(() => new Set(candidatos.map(a => inicialDe(a.name))), [candidatos])
+  // Orden alfabético por apellido (como en una biblioteca)
+  const visibles = useMemo(() => candidatos
+    .filter(a => !letra || inicialDe(a.name) === letra)
+    .sort((a, b) => sinTildes(apellidoDe(a.name)).localeCompare(sinTildes(apellidoDe(b.name))) || sinTildes(a.name).localeCompare(sinTildes(b.name))),
+  [candidatos, letra])
+  const hayFiltros = Boolean(consulta.trim() || letra || estadoAutor !== 'todos')
+
   const handleAddShell = async (item, authorName) => {
     const title = typeof item === 'string' ? item : item.title
     const isbn = typeof item === 'string' ? null : (item.isbn || null)
@@ -524,6 +556,36 @@ export default function AuthorsPage() {
         </div>
       )}
 
+      {/* Buscador y filtros */}
+      <div className="authors-toolbar">
+        <input
+          type="search"
+          className="authors-search"
+          placeholder="Buscar autor por nombre o apellido…"
+          value={consulta}
+          onChange={e => setConsulta(e.target.value)}
+        />
+        <div className="authors-chips">
+          {[['todos', 'Todos'], ['analizados', 'Con analizados'], ['sin', 'Sin analizar']].map(([v, l]) => (
+            <button key={v} className={`authors-chip ${estadoAutor === v ? 'active' : ''}`} onClick={() => setEstadoAutor(v)}>{l}</button>
+          ))}
+        </div>
+        <div className="authors-letters" role="group" aria-label="Filtrar por inicial del apellido">
+          {'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'.split('').map(l => (
+            <button
+              key={l}
+              className={`authors-letter ${letra === l ? 'active' : ''}`}
+              disabled={!letrasConAutor.has(l)}
+              onClick={() => setLetra(letra === l ? null : l)}
+            >{l}</button>
+          ))}
+        </div>
+        <div className="authors-count">
+          {visibles.length} de {authors.length} autores
+          {hayFiltros && <button className="authors-clear" onClick={() => { setConsulta(''); setLetra(null); setEstadoAutor('todos') }}>Quitar filtros</button>}
+        </div>
+      </div>
+
       <div className="authors-layout">
         {/* Lista lateral */}
         <div className={`authors-list ${!selected ? 'sin-seleccion' : ''}`}>
@@ -533,7 +595,12 @@ export default function AuthorsPage() {
               <p>Añade libros para ver sus autores aquí</p>
             </div>
           ) : (
-            authors.map((author, i) => (
+            visibles.length === 0 ? (
+              <div className="empty-state" style={{ gridColumn: '1 / -1' }}>
+                <User size={40} strokeWidth={1} />
+                <p>Ningún autor coincide con la búsqueda</p>
+              </div>
+            ) : visibles.map((author, i) => (
               <motion.div
                 key={author.name}
                 className={`author-item ${
@@ -554,7 +621,7 @@ export default function AuthorsPage() {
                   <span className="author-item-count">
                     {(() => {
                       // Mismo recuento que la ficha del autor: analizados + no analizados (sin ediciones extranjeras ni antologías)
-                      const o = buildObras(author)
+                      const o = obrasPor[author.name] || buildObras(author)
                       const total = o.analizados.length + o.noAnalizados.length
                       return `${total} ${total === 1 ? 'libro' : 'libros'}`
                     })()}

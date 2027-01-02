@@ -733,3 +733,31 @@
   .authors-page.con-detalle { padding-top: 1rem; }
   .authors-page.con-detalle .author-detail { border: none; padding: 0.25rem 0 1.5rem; background: transparent; }
 }
+
+/* ── Buscador y filtros de autores ───────────────────────────────────────── */
+.authors-toolbar { display: flex; flex-direction: column; gap: 0.6rem; margin: 0 0 1rem; }
+.authors-search {
+  width: 100%; box-sizing: border-box; padding: 0.65rem 0.9rem; font-size: 15px;
+  border: 1.5px solid #ede6d6; border-radius: 10px; background: white; color: #0d0d0d; outline: none;
+}
+.authors-search:focus { border-color: #c9a96e; }
+.authors-chips { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.authors-chip {
+  padding: 0.3rem 0.8rem; border-radius: 999px; font-size: 13px; cursor: pointer;
+  border: 1.5px solid #ede6d6; background: white; color: #556;
+}
+.authors-chip.active { background: #0d0d0d; border-color: #0d0d0d; color: #c9a96e; }
+.authors-letters { display: flex; flex-wrap: wrap; gap: 2px; }
+.authors-letter {
+  min-width: 26px; height: 30px; padding: 0 4px; font-size: 13px; font-weight: 600; cursor: pointer;
+  border: none; border-radius: 6px; background: transparent; color: #0d0d0d;
+}
+.authors-letter.active { background: #c9a96e; color: #0d0d0d; }
+.authors-letter:disabled { opacity: 0.25; cursor: default; }   /* inicial sin ningún autor: atenuada */
+.authors-count { font-size: 12px; color: #8a9aaa; display: flex; gap: 0.75rem; align-items: center; }
+.authors-clear { background: none; border: none; color: #c9a96e; cursor: pointer; font-size: 12px; padding: 0; text-decoration: underline; }
+@media (max-width: 700px) {
+  .authors-letters { justify-content: space-between; }
+  .authors-letter { min-width: 22px; height: 28px; font-size: 12px; }
+  .authors-page.con-detalle .authors-toolbar { display: none; }
+}
