@@ -17,10 +17,10 @@
 - «Reintento a las 08:30» salía en UTC (el servidor) y no en tu hora: ahora todos los avisos (cuota de IA, cuota de voz) usan la hora de España (`APP_TZ`, por defecto Europe/Madrid), y el aviso de la cola muestra la hora del reintento real (la espera efectiva crece con los reintentos). Dependencia nueva: `tzdata`.
 
 ### 🔢 Contador de la cola
-- El número del botón de la cola (biblioteca) cuenta lo mismo que el panel: el libro activo, los de la cola y los que figuran «en proceso» sin estar en ella, sin repetir. Antes usaba el mayor de dos cuentas y podía decir 1 cuando el panel mostraba 2.
+- El número del botón de la cola (biblioteca) cuenta lo mismo que el panel: el activo y los de la cola; un libro «en proceso» fuera de la cola es un caso transitorio (se recupera solo) y se cuenta una vez. Antes usaba el mayor de dos cuentas y podía decir 1 cuando el panel mostraba 2.
 
 ### 🩹 Cola autorreparable
-- Un libro que figura «en proceso» pero no está en la cola, ni activo, ni con actividad en los últimos 15 minutos (p. ej. «Optimismamente», que aparecía en «Procesando» sin estar en la cola tras volver a subir su archivo) se **vuelve a encolar solo**; se comprueba al consultar la cola, como mucho una vez por minuto y un reintento por libro cada 30 minutos.
+- Regla: **un libro en proceso siempre está en la cola**. Si figura «en proceso» y no está en la cola, ni activo, ni con actividad en los últimos 2 minutos (p. ej. «Optimismamente», que aparecía en «Procesando» sin estar en la cola tras volver a subir su archivo) se **vuelve a encolar solo**; se comprueba al consultar la cola, como mucho una vez por minuto y un reintento por libro cada 30 minutos.
 
 ### 🔵 Bolas de estado como las pestañas
 - Las bolas de las portadas y de la cola son ahora **seis, una por pestaña del libro** (Ficha con el autor · Capítulos con sus resúmenes · Personajes · Resumen global · Mapa mental · Podcast), para que coincidan con lo que se ve dentro del libro. Antes eran siete fases y los resúmenes (fase 3) salían aparte del punto «Capítulos» de la pestaña.

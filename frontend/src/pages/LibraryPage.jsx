@@ -271,7 +271,7 @@ function QueuePanel({ onClose, books }) {
                   <div key={book.id} className="queue-item active legacy">
                     <div className="queue-item-header">
                       <div className="queue-item-status-dot active" />
-                      <span className="queue-item-label">En proceso</span>
+                      <span className="queue-item-label">Recuperando… (se añade a la cola)</span>
                       <div className="queue-item-spinner" />
                       <button className="queue-item-cancel-btn" onClick={() => handleCancel(book.id, book.title)} title="Parar proceso">
                         <X size={12} />
@@ -348,7 +348,8 @@ export default function LibraryPage() {
   }, [refreshQueue])
 
   const legacyProcessing = books.filter(b => PROCESSING_STATUSES.includes(b.status))
-  // Mismo recuento que el panel de la cola: el activo, los de la cola y los que figuran «en proceso» sin estar en ella (sin repetir)
+  // Mismo recuento que el panel de la cola. Un libro en proceso debería estar siempre en la cola; si alguno no lo está
+  // (huérfano), el servidor lo vuelve a encolar en cuanto lo detecta y mientras tanto se cuenta una sola vez
   const queueCount       = new Set([
     queueState?.active,
     ...(queueState?.queue || []).map(e => e.book_id),

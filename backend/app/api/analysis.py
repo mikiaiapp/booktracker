@@ -386,12 +386,12 @@ async def get_queue_state(
             on_done(current_user.id, active_id)
             state = get_state(current_user.id) # Refrescar estado tras limpieza
 
-    # Autorreparación: un libro que figura «en proceso» pero no está en la cola, ni activo, ni con actividad reciente quedó
-    # huérfano (reinicios, cola perdida…): se vuelve a encolar. Como mucho una comprobación por minuto y un reintento por libro cada 30 min.
+    # Regla: un libro «en proceso» SIEMPRE está en la cola (activo o esperando). Si no lo está (reinicios, cola perdida…), quedó
+    # huérfano y se vuelve a encolar enseguida. Como mucho una comprobación cada 30 s y un reintento por libro cada 30 min.
     try:
         from app.workers.queue_manager import _r, enqueue as q_enqueue
         r = _r()
-        if not state.get("paused") and r.set(f"btq:{current_user.id}:orphan_check", "1", nx=True, ex=60):
+        if not state.get("paused") and r.set(f"btq:{current_user.id}:orphan_check", "1", nx=True, ex=30):
             en_cola = {e.get("book_id") for e in (state.get("queue") or [])} | ({state["active"]} if state.get("active") else set())
             en_proceso = ("queued", "uploaded", "identifying", "identified", "analyzing", "analyzing_structure", "structuring", "structured", "summarizing")
             huerfanos = (await db.execute(select(Book).where(Book.status.in_(en_proceso)))).scalars().all()
@@ -399,8 +399,8 @@ async def get_queue_state(
                 if b.id in en_cola or getattr(b, "shared_by_user_id", None) is not None or not b.file_path:
                     continue
                 ts = float((state.get("infos", {}).get(b.id) or {}).get("ts") or 0)
-                if ts and time.time() - ts < 900:
-                    continue          # ha tenido actividad hace poco
+                if ts and time.time() - ts < 120:
+                    continue          # margen de dos minutos por si justo está cambiando de fase
                 if not r.set(f"btq:{current_user.id}:orphan:{b.id}", "1", nx=True, ex=1800):
                     continue
                 print(f"[COLA] Libro huérfano «{b.title}» ({b.status}): se vuelve a encolar")
