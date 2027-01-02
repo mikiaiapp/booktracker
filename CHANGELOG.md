@@ -30,6 +30,9 @@
 ### 🔒 Archivos con DRM o texto ilegible
 - Al detectar la estructura, el análisis **comprueba si el archivo tiene DRM** (EPUB con `rights.xml` o capítulos/imágenes cifrados; PDF con contraseña) **o si el texto extraído es ilegible** (menos del 70 % de letras), y se detiene con un mensaje claro («Sube una copia sin DRM») en lugar de resumir basura y gastar cuota de IA. La ofuscación de fuentes del EPUB no cuenta como DRM. No se intenta quitar ninguna protección.
 
+### ✍️ Formato nuevo: se añade el «Apunte», no se rehace el resumen
+- Rehacer los capítulos enteros era lento y la IA solo añadía el «Apunte» en 4 de cada 10. Ahora la fase `3r` **añade el «Apunte» a los resúmenes que no lo tienen a partir del propio resumen** (lotes de 10 capítulos, sin volver a leer el texto): mucho más rápido y fiable, y los resúmenes narrativos que ya tenían se conservan. Si la IA falla, el resumen queda como estaba; sin cuota, espera.
+
 ### 🔁 Rehacer resúmenes: sin repeticiones y con nombre claro
 - **Causa de la impresión de que «lo repite»:** la tarea que rehace los resúmenes al formato nuevo aparecía en la cola como un análisis normal («Estación 3 iniciada…», todas las bolas en verde) y además volvía a escoger capítulos que empezaban con «El capítulo explica…», algo natural que la IA no siempre evita.
 - Ahora **solo cuenta el «Apunte»** como criterio, **cada capítulo se rehace una sola vez** aunque la IA no lo añada (`btq:<uid>:restyle_done`), y en la cola sale como «*Libro* · rehacer resúmenes» con el mensaje «Formato nuevo: N de M resúmenes rehechos».

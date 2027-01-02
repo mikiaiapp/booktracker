@@ -231,3 +231,18 @@ class EsperaPorCuota(unittest.TestCase):
         A._BLACKLIST["k3"] = (time.time() + 30, "no disponible", "dead")     # no cuenta: no es de cuota
         self.assertTrue(90 <= A.segundos_hasta_cuota() <= 100)
         A._BLACKLIST.clear()
+
+
+class ApuntesPorLotes(unittest.TestCase):
+    def test_generar_apuntes_lee_el_array_y_quita_el_prefijo(self):
+        from app.services import ai_analyzer as A
+        orig = A._call_ai_with_retry
+        async def falso(system, user, max_tokens, **k):
+            return '[{"n":1,"apunte":"Apunte: Elena empieza a dudar de Buendía y la pista del reloj pasa a ser clave."},{"n":2,"apunte":"corto"},{"n":3,"apunte":"El clan gana peso como amenaza central de la trama."}]', "m"
+        A._call_ai_with_retry = falso
+        try:
+            out, m = asyncio.run(A.generar_apuntes([("a", "x" * 50, []), ("b", "y" * 50, ["h"]), ("c", "z" * 50, None)], "L", "A"))
+        finally:
+            A._call_ai_with_retry = orig
+        self.assertEqual(sorted(out), [1, 3])                          # el 2 es demasiado corto
+        self.assertTrue(out[1].startswith("Elena empieza"))            # sin «Apunte:» duplicado

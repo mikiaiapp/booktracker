@@ -1,6 +1,7 @@
 import asyncio
 import time
 import re
+import json
 import os
 from sqlalchemy import select, delete, func, or_
 from app.workers.celery_app import celery_app
@@ -8,7 +9,7 @@ from app.core.database import get_user_db
 from app.models.book import Book, Chapter, Character, AnalysisJob
 from app.services.ai_analyzer import (
     AIError, AIQuotaError,
-    summarize_chapter, summarize_chapters_batch, batch_limits, get_character_list,
+    summarize_chapter, summarize_chapters_batch, batch_limits, get_character_list, generar_apuntes,
     analyze_single_character, generate_global_summary, generate_mindmap, generate_synopsis,
     generate_podcast_script, talk_to_book
 )
@@ -431,11 +432,47 @@ def process_book_phase3(self, user_id: str, book_id: str, chain: bool = True, fo
                 await db.commit()
 
                 if restyle:
-                    # Solo los capítulos con el formato antiguo y que aún no se han intentado rehacer (una vez cada uno, aunque la IA
-                    # no añada el «Apunte»); el libro sigue «analizado» mientras tanto y, si la IA falla, se conserva el resumen
+                    # Formato nuevo: se AÑADE el «Apunte» a los resúmenes que no lo tienen, a partir del propio resumen (sin volver a leer
+                    # el capítulo ni rehacerlo). Son llamadas cortas de 10 capítulos; si la IA falla, el resumen queda como estaba.
                     from app.workers.queue_manager import _r as _rq
-                    ya_rehechos = _rq().smembers(f"btq:{user_id}:restyle_done") or set()
-                    pending = [c for c in chaps if _necesita_estilo(c) and str(c.id) not in ya_rehechos]
+                    faltan = [c for c in chaps if _necesita_estilo(c)]
+                    update_progress(user_id, book_id, "phase3", 5,
+                                    f"Formato nuevo: añadiendo el «Apunte» a {len(faltan)} resúmenes", model="Buscando IA...")
+                    hechos_n = 0
+                    for i in range(0, len(faltan), 10):
+                        if _check_revocation(user_id, book_id):
+                            on_done(user_id, book_id)
+                            return
+                        grupo = faltan[i:i + 10]
+                        def _ev(c):
+                            e = c.key_events
+                            if isinstance(e, str):
+                                try:
+                                    e = json.loads(e)
+                                except Exception:
+                                    e = []
+                            return e or []
+                        try:
+                            res, m = await generar_apuntes([(c.title, c.summary, _ev(c)) for c in grupo], book.title, book.author,
+                                                           api_keys=keys, user_id=user_id, book_id=book_id)
+                        except AIQuotaError:
+                            raise
+                        except Exception as e:
+                            print(f"[WORKER] Apuntes de «{book.title}»: {e}")
+                            res, m = {}, None
+                        for pos, c in enumerate(grupo, 1):
+                            if pos in res:
+                                c.summary = c.summary.rstrip() + "\n\nApunte: " + res[pos]
+                                hechos_n += 1
+                        await db.commit()
+                        update_progress(user_id, book_id, "phase3", int(min(i + 10, len(faltan)) / max(len(faltan), 1) * 100),
+                                        f"Formato nuevo: «Apunte» añadido a {hechos_n} de {len(faltan)} resúmenes", model=m)
+                    await _finalize_book_status(db, book)
+                    if chain:
+                        await _dispatch_next(db, user_id, book_id)
+                    else:
+                        on_done(user_id, book_id)
+                    return
                 else:
                     pending = [c for c in chaps if not _chapter_settled(c)]
 

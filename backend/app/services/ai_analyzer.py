@@ -719,3 +719,36 @@ async def test_api_key(provider, key, model=None):
         raise AIError(f"{provider}: la clave es válida pero no ofrece modelos de texto utilizables")
     print(f"[IA] API Key de {provider} válida. Modelos: {len(models)}.")
     return True
+
+
+async def generar_apuntes(items: list, book, author, api_keys=None, user_id=None, book_id=None):
+    """
+    Escribe el «Apunte» (análisis ligero de 2-3 frases) de varios capítulos A PARTIR DE SU RESUMEN, sin volver a leer el capítulo.
+    `items` = [(título, resumen, hechos_clave)]. Devuelve ({posición: texto}, modelo).
+    """
+    partes = []
+    for i, (t, res, ev) in enumerate(items, 1):
+        hechos = "; ".join(str(e) for e in (ev or [])[:8])
+        partes.append(f"### CAPÍTULO {i}: {t}\nResumen: {_compress_text(res, 3500)}" + (f"\nHechos clave: {hechos}" if hechos else ""))
+    system = ("Eres un lector atento. De cada capítulo recibes su resumen narrativo. Escribe su «Apunte»: un análisis ligero de 2 o 3 frases "
+              "(qué cambia, qué pista conviene recordar, qué tema o personaje gana peso). Usa SOLO lo que dice el resumen: no inventes hechos ni "
+              "repitas el resumen. Escribe en español. Responde ESTRICTAMENTE con un ARRAY JSON: "
+              '[{"n": 1, "apunte": "..."}, …] con un objeto por capítulo.')
+    user = f"Libro '{book}' de {author}.\n\n" + "\n\n".join(partes)
+    raw, m = await _call_ai_with_retry(system, user, min(260 * len(items) + 200, 4000),
+                                       api_keys=api_keys, user_id=user_id, book_id=book_id)
+    data = _parse_json(raw)
+    out = {}
+    if isinstance(data, list):
+        for pos, obj in enumerate(data, 1):
+            if not isinstance(obj, dict):
+                continue
+            try:
+                n = int(obj.get("n", pos))
+            except (TypeError, ValueError):
+                n = pos
+            txt = str(obj.get("apunte") or "").strip()
+            txt = re.sub(r"^\s*apunte\s*:\s*", "", txt, flags=re.I)
+            if 1 <= n <= len(items) and len(txt) > 20:
+                out[n] = txt
+    return out, m
