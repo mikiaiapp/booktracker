@@ -30,6 +30,9 @@
 ### 🔒 Archivos con DRM o texto ilegible
 - Al detectar la estructura, el análisis **comprueba si el archivo tiene DRM** (EPUB con `rights.xml` o capítulos/imágenes cifrados; PDF con contraseña) **o si el texto extraído es ilegible** (menos del 70 % de letras), y se detiene con un mensaje claro («Sube una copia sin DRM») en lugar de resumir basura y gastar cuota de IA. La ofuscación de fuentes del EPUB no cuenta como DRM. No se intenta quitar ninguna protección.
 
+### 👤 Ficha del autor con cabecera fija (móvil)
+- Arriba de la ficha queda fija una **cabecera con «‹ Autores» y el nombre del autor** mientras se desplaza por su biografía y sus libros, para volver atrás en cualquier momento.
+
 ### 🧩 Mismo libro en varios idiomas: lo resuelve el botón
 - La IA de la limpieza ve **toda la bibliografía de un autor de una vez** (hasta 350 títulos, antes trozos de 80 que separaban las traducciones), con el **año** y el **idioma** de cada título y **con los libros de tu biblioteca** (fichas incluidas). Agrupa la obra con su traducción (*The Da Vinci Code* / *El código Da Vinci*, *El último secreto* / *El secreto de los secretos*, *El gran engany* / *La conspiración*).
 - La pantalla de autores **usa esos grupos**: las fichas que son la misma obra que un libro analizado desaparecen de «no analizados», y las fichas que son la misma obra entre sí se unen (fusión transitiva por alias). Antes una entrada de la bibliografía que coincidía con una ficha se descartaba antes de poder unir las demás.

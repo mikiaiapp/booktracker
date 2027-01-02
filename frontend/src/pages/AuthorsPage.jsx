@@ -729,10 +729,13 @@ export default function AuthorsPage() {
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
           >
-            {/* Móvil: la ficha del autor ocupa toda la pantalla y se vuelve a la lista con este botón */}
-            <button className="author-back-btn" onClick={volverALista}>
-              <ArrowLeft size={16} /> Autores
-            </button>
+            {/* Móvil: cabecera fija con el botón de volver y el autor, siempre a mano al desplazarse por su ficha */}
+            <div className="author-sticky-bar">
+              <button className="author-back-btn" onClick={volverALista}>
+                <ArrowLeft size={16} /> Autores
+              </button>
+              <span className="author-sticky-name">{selected.name}</span>
+            </div>
             <div className="author-detail-header">
               <div className="author-avatar-lg" style={selected.photo ? { backgroundImage: `url(${selected.photo})`, backgroundSize: 'cover', backgroundPosition: 'center top', color: 'transparent' } : undefined}>
                 {selected.name[0].toUpperCase()}

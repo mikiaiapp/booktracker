@@ -728,7 +728,19 @@
     display: inline-flex; align-items: center; gap: 6px;
     background: none; border: none; cursor: pointer;
     font-size: 14px; font-weight: 500; color: var(--gold, #c9a96e);
-    padding: 0 0 0.75rem; margin: 0;
+    padding: 0; margin: 0;
+  }
+  /* Cabecera fija: volver + nombre del autor (deja sitio a la derecha para el botón de usuario) */
+  .author-sticky-bar {
+    position: sticky; top: 0; z-index: 30;
+    display: flex; align-items: center; gap: 0.9rem;
+    background: var(--cream, #faf7f2);
+    padding: 0.7rem 4.2rem 0.7rem 0; margin-bottom: 0.5rem;
+    border-bottom: 1px solid var(--paper-dark, #ede6d6);
+  }
+  .author-sticky-name {
+    font-family: Georgia, serif; font-size: 15px; color: #0d0d0d;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
   }
   .author-back-bottom { display: flex; justify-content: center; width: 100%; padding: 0.75rem; margin-top: 0.5rem; border: 1.5px solid var(--gold, #c9a96e); border-radius: 10px; }
   .authors-page.con-detalle { padding-top: 1rem; }
@@ -761,4 +773,11 @@
   .authors-letters { justify-content: space-between; }
   .authors-letter { min-width: 22px; height: 28px; font-size: 12px; }
   .authors-page.con-detalle .authors-toolbar { display: none; }
+}
+
+.author-sticky-bar { display: contents; }          /* en pantalla grande no hay cabecera propia */
+.author-sticky-name { display: none; }
+@media (max-width: 700px) {
+  .author-sticky-bar { display: flex; }
+  .author-sticky-name { display: block; }
 }
