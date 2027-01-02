@@ -294,6 +294,7 @@ async def _encolar_restyle(uid: str, db) -> int:
     from sqlalchemy import func as F, or_ as OR
     n = 0
     libros = (await db.execute(select(Book).order_by(Book.title))).scalars().all()
+    pendientes = []
     for b in libros:
         if getattr(b, "shared_by_user_id", None) is not None or b.status in ("shell", "shell_error"):
             continue
@@ -307,8 +308,11 @@ async def _encolar_restyle(uid: str, db) -> int:
             ~Chapter.summary.like("%Apunte:%"),
         ))).scalar() or 0
         if viejos:
-            q_enqueue(uid, b.id, f"{b.title} · rehacer resúmenes", phases=["3r"], force=False)
-            n += 1
+            pendientes.append((viejos, b))
+    # De lo más rápido a lo más lento: primero los libros con menos capítulos pendientes
+    for viejos, b in sorted(pendientes, key=lambda x: (x[0], x[1].title or "")):
+        q_enqueue(uid, b.id, f"{b.title} · rehacer resúmenes", phases=["3r"], force=False)
+        n += 1
     return n
 
 
@@ -391,8 +395,8 @@ async def _worker_info() -> dict:
         from app.workers.celery_app import celery_app
         def _insp():
             i = celery_app.control.inspect(timeout=2)
-            return i.ping(), i.active(), i.reserved()
-        ping, act, res = await asyncio.to_thread(_insp)
+            return i.ping(), i.active(), i.reserved(), i.scheduled()
+        ping, act, res, sch = await asyncio.to_thread(_insp)
         w["vivo"] = bool(ping)
         for tareas in (act or {}).values():
             for t in tareas:
@@ -400,6 +404,8 @@ async def _worker_info() -> dict:
                 w["activas"].append({"nombre": t.get("name", ""), "minutos": int((time.time() - desde) / 60) if desde else None})
         for tareas in (res or {}).values():
             w["reservadas_nombres"] += [t.get("name", "") for t in tareas]
+        for tareas in (sch or {}).values():   # reprogramadas (esperan su hora, p. ej. las pasadas que ceden el turno a la cola de libros)
+            w["reservadas_nombres"] += [(t.get("request") or {}).get("name", "") for t in tareas]
         w["reservadas"] = len(w["reservadas_nombres"])
     except Exception as e:
         w["error"] = type(e).__name__
@@ -446,7 +452,7 @@ async def jobs_panel(
     por_libro = (await db.execute(
         select(Book.title, F.count(Chapter.id)).join(Chapter, Chapter.book_id == Book.id)
         .where(Book.id.in_(propios), *base, ~Chapter.summary.like("%Apunte:%"))
-        .group_by(Book.id, Book.title).order_by(Book.title))).all()
+        .group_by(Book.id, Book.title).order_by(F.count(Chapter.id), Book.title))).all()
     resumenes = {"total": total, "nuevos": nuevos, "viejos": total - nuevos,
                  "por_libro": [{"titulo": t, "faltan": n} for t, n in por_libro]}
 

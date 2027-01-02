@@ -1023,12 +1023,24 @@ def fetch_shell_metadata(user_id: str, book_id: str):
     return run_async(_fsm())
 
 
-@celery_app.task(name="fill_years_task")
-def fill_years_task(user_id: str):
+def _esperar_cola_de_libros(task, user_id: str, nombre: str):
+    """Las pasadas de autores son lentas (fuentes externas que limitan el ritmo): esperan a que la cola de libros, más rápida, se vacíe.
+    Así de día avanzan primero los libros y lo lento queda para la noche. La tarea se reprograma y no ocupa el hueco del worker."""
+    from app.workers.queue_manager import _r, _ak, _qk, _pk, job_set
+    r = _r()
+    if not r.get(_pk(user_id)) and (r.get(_ak(user_id)) or r.llen(_qk(user_id))):
+        job_set(user_id, nombre, "en cola", "Espera a que acabe la cola de libros (es más rápida)")
+        raise task.retry(countdown=180, max_retries=None)
+
+
+@celery_app.task(name="fill_years_task", bind=True)
+def fill_years_task(self, user_id: str):
     """
     Completa lo que falta: año de publicación, carátula y sinopsis de los libros (fichas incluidas) y de las obras de las
     bibliografías de los autores; y limpia las bibliografías sin unificar. Tolerante y lenta a propósito (las fuentes limitan).
     """
+    _esperar_cola_de_libros(self, user_id, "fill_years")
+
     async def _fy():
         from app.workers.queue_manager import job_set as _js
         _js(user_id, "fill_years", "ejecutando", "Carátulas, sinopsis y años que faltan (fichas y bibliografías)…")
@@ -1201,6 +1213,8 @@ def fix_authors_task(self, user_id: str):
     de otro idioma se marcan y recuperan su título real) y bibliografías limpias (repetidos, antologías, traducciones con la IA).
     Es lo que hace el botón «Noche de trabajo» con los autores, antes de completar carátulas y años.
     """
+    _esperar_cola_de_libros(self, user_id, "fix_authors")
+
     async def _fa():
         pendiente_ia = False
         from app.workers.queue_manager import job_set

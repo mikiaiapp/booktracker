@@ -42,3 +42,16 @@
 
 .job-num-sec { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: #c9a96e; color: #fff; font-size: 0.8rem; margin-right: 0.4rem; font-family: inherit; }
 .job-sec-nota { font-size: 0.75rem; font-weight: 400; opacity: 0.65; margin-left: 0.3rem; }
+
+/* Trabajo en marcha, más visual */
+.job-ahora-grande { display: grid; grid-template-columns: auto 1fr; gap: 0.8rem 1rem; align-items: center; }
+.job-ahora-grande .job-ancho { grid-column: 1 / -1; margin: 0; }
+.job-anillo { position: relative; width: 92px; height: 92px; }
+.job-anillo svg { display: block; }
+.job-anillo-fondo { fill: none; stroke: rgba(0,0,0,0.08); stroke-width: 7; }
+.job-anillo-valor { fill: none; stroke: #c9a96e; stroke-width: 7; stroke-linecap: round; transition: stroke-dasharray 0.8s; animation: job-anillo-pulso 1.8s ease-in-out infinite; }
+@keyframes job-anillo-pulso { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+.job-anillo-texto { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
+.job-anillo-texto strong { font-size: 1.15rem; }
+.job-anillo-texto span { font-size: 0.65rem; opacity: 0.6; }
+.job-ahora-info p { margin: 0.2rem 0; }

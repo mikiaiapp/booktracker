@@ -15,6 +15,23 @@ function Barra({ hecho, total, etiqueta }) {
   )
 }
 
+// Anillo de progreso grande para el trabajo en marcha
+function Anillo({ pct, centro, sub }) {
+  const r = 34, c = 2 * Math.PI * r, p = Math.max(0, Math.min(100, pct || 0))
+  return (
+    <div className="job-anillo">
+      <svg viewBox="0 0 80 80" width="92" height="92">
+        <circle cx="40" cy="40" r={r} className="job-anillo-fondo" />
+        <circle cx="40" cy="40" r={r} className="job-anillo-valor" strokeDasharray={`${(p / 100) * c} ${c}`} transform="rotate(-90 40 40)" />
+      </svg>
+      <div className="job-anillo-texto"><strong>{centro}</strong><span>{sub}</span></div>
+    </div>
+  )
+}
+
+// Tiempo estimado: unos 3 s por capítulo con «Apunte» (lotes de 10 por llamada)
+const minutosDe = (caps) => Math.max(1, Math.round(caps * 3 / 60))
+
 function Estado({ estado }) {
   if (estado === 'terminado') return <span className="job-pill ok"><CheckCircle2 size={13} /> Terminado</span>
   if (estado === 'detenido') return <span className="job-pill idle"><PauseCircle size={13} /> Detenida</span>
@@ -84,12 +101,16 @@ export default function JobsPanel() {
             ? (() => {
                 const a = cola.activo
                 const parado = a.hace_seg > 90
+                const faltaActivo = resumenes.por_libro.find(l => a.titulo && a.titulo.startsWith(l.titulo))?.faltan ?? null
                 return (
-                  <div key={i} className="job-ahora-bloque">
-                    <p className="job-ahora"><span className={`job-pulso ${parado ? 'espera' : ''}`} /><strong>{a.titulo}</strong>{PASOS[a.fase] ? ` · ${PASOS[a.fase]}` : ''}</p>
-                    {!parado && <div className="job-barra-vivo"><div className="job-barra-vivo-relleno" style={{ width: `${Math.max(a.pct, 4)}%` }} /></div>}
-                    <p className="job-nota">{a.mensaje}{a.modelo ? ` · ${a.modelo}` : ''}{a.detalle ? ` · ${a.detalle}` : ''}</p>
-                    <p className={parado ? 'job-wait' : 'job-ok'}>{parado ? `⏳ Sin actividad desde hace ${Math.round(a.hace_seg / 60)} min.` : `● Trabajando · última actividad hace ${a.hace_seg} s`}</p>
+                  <div key={i} className="job-ahora-bloque job-ahora-grande">
+                    <Anillo pct={a.pct} centro={`${a.pct}%`} sub="del libro" />
+                    <div className="job-ahora-info">
+                      <p className="job-ahora"><span className={`job-pulso ${parado ? 'espera' : ''}`} /><strong>{a.titulo}</strong></p>
+                      <p className="job-nota">{PASOS[a.fase] ? `${PASOS[a.fase]} · ` : ''}{a.mensaje}{a.modelo ? ` · ${a.modelo}` : ''}{a.detalle ? ` · ${a.detalle}` : ''}</p>
+                      {faltaActivo != null && <p className="job-nota">Quedan <strong>{faltaActivo}</strong> capítulos por completar en este libro (~{minutosDe(faltaActivo)} min).</p>}
+                    </div>
+                    <p className={parado ? 'job-wait job-ancho' : 'job-ok job-ancho'}>{parado ? `⏳ Sin actividad desde hace ${Math.round(a.hace_seg / 60)} min.` : `● Trabajando · última actividad hace ${a.hace_seg} s`}</p>
                   </div>)
               })()
             : (
@@ -115,10 +136,19 @@ export default function JobsPanel() {
         <h3><span className="job-num-sec">2</span> En cola <span className="job-sec-nota">(lo siguiente, por orden)</span></h3>
         <ol className="job-cola-lista">
           {colaEsperaWorker && <li><span>{cola.activo.titulo} · {PASOS[cola.activo.fase] || 'Resúmenes'}</span><span className="job-pill idle">Siguiente</span></li>}
-          {cola.esperando.map((t, i) => <li key={i}><span>{t}</span><span className="job-num">#{i + 1 + (colaEsperaWorker ? 1 : 0)}</span></li>)}
+          {cola.esperando.map((t, i) => {
+            const f = resumenes.por_libro.find(l => t.startsWith(l.titulo))?.faltan
+            return (
+              <li key={i}>
+                <span>{t.replace(' · rehacer resúmenes', '')}
+                  {f != null && <span className="job-nota"> · {f} capítulos · ~{minutosDe(f)} min</span>}
+                </span>
+                <span className="job-num">#{i + 1 + (colaEsperaWorker ? 1 : 0)}</span>
+              </li>)
+          })}
           {cola.n_esperando > cola.esperando.length && <li><span className="job-nota">… y {cola.n_esperando - cola.esperando.length} libros más</span></li>}
           {trabajos.filter(t => ['en cola', 'interrumpido', 'detenido'].includes(t.estado)).map(t => (
-            <li key={t.id}><span>{t.nombre}{t.estado === 'interrumpido' ? <span className="job-nota"> · sin actividad desde las {t.actualizado}; se vuelve a lanzar con «Relanzar la cola ahora»</span> : ''}</span>
+            <li key={t.id}><span>{t.nombre}{t.estado === 'en cola' ? <span className="job-nota"> · lenta: espera a que acabe la cola de libros (mejor de noche)</span> : ''}{t.estado === 'interrumpido' ? <span className="job-nota"> · sin actividad desde las {t.actualizado}; se vuelve a lanzar con «Relanzar la cola ahora»</span> : ''}</span>
               {t.estado === 'detenido'
                 ? <button className="premium-btn secondary" onClick={() => accion(() => analysisAPI.reanudarPasada(t.id), 'Pasada reanudada: se ejecutará cuando el worker quede libre.')}>Reanudar</button>
                 : <Estado estado={t.estado} />}</li>
@@ -126,6 +156,7 @@ export default function JobsPanel() {
         </ol>
         {!colaEsperaWorker && cola.n_esperando === 0 && !trabajos.some(t => ['en cola', 'interrumpido', 'detenido'].includes(t.estado)) && <p className="job-nota">No hay nada esperando turno.</p>}
         {cola.pausada && <p className="job-wait">La cola está pausada.</p>}
+        <p className="job-nota">Orden: de lo más rápido a lo más lento. Primero los libros (con menos capítulos pendientes antes) y al final las pasadas de autores, que consultan fuentes externas y tardan horas: se hacen solas cuando la cola de libros está vacía.</p>
 
         <h4 className="job-sub">Formato nuevo de los resúmenes</h4>
         <details className="job-detalles">
@@ -137,9 +168,14 @@ export default function JobsPanel() {
           </p>
         </details>
         <Barra hecho={resumenes.nuevos} total={resumenes.total} etiqueta="Capítulos con «Apunte» al final" />
-        {base && <p className="job-nota">{resumenes.nuevos - base.n > 0
-          ? `+${resumenes.nuevos - base.n} capítulos desde que abriste esta pantalla (hace ${Math.max(1, Math.round((Date.now() - base.t) / 60000))} min)`
-          : 'Aún no se ha añadido ninguno desde que abriste esta pantalla.'}</p>}
+        {base && (() => {
+          const hechos = resumenes.nuevos - base.n
+          const min = Math.max(1, (Date.now() - base.t) / 60000)
+          if (hechos <= 0) return <p className="job-nota">Aún no se ha añadido ninguno desde que abriste esta pantalla.</p>
+          const ritmo = hechos / min
+          const quedan = ritmo > 0 ? Math.round(resumenes.viejos / ritmo) : null
+          return <p className="job-nota">+{hechos} capítulos desde que abriste esta pantalla (hace {Math.round(min)} min) · ritmo ~{ritmo.toFixed(1)} por minuto{min >= 2 && quedan ? ` · a este paso quedan ~${quedan >= 90 ? `${Math.floor(quedan / 60)} h ${quedan % 60} min` : `${quedan} min`}` : ''}</p>
+        })()}
         {resumenes.viejos === 0
           ? <p className="job-ok">✓ Todos los resúmenes están en el formato nuevo.</p>
           : <>
