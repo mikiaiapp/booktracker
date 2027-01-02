@@ -73,6 +73,55 @@ def enqueue(uid: str, book_id: str, title: str = "", phases: list = None, force:
     return pos
 
 
+# ── Trabajos sueltos (pasadas de autores, completado…) ────────────────────────
+# No son libros de la cola: su estado se guarda aquí para mostrarlo en Ajustes → Trabajos y para retomarlos tras un reinicio.
+
+def job_set(uid: str, name: str, estado: str, detalle: str = "", **extra):
+    """estado: «en cola» · «ejecutando» · «esperando cuota» · «terminado»."""
+    prev = job_get(uid, name) or {}
+    d = {"estado": estado, "detalle": detalle, "ts": time.time(), "inicio": prev.get("inicio") if estado != "en cola" else time.time(), **extra}
+    if estado == "ejecutando" and not d.get("inicio"):
+        d["inicio"] = time.time()
+    _r().set(f"btq:{uid}:job:{name}", json.dumps(d), ex=14 * 86400)
+
+
+def job_get(uid: str, name: str):
+    raw = _r().get(f"btq:{uid}:job:{name}")
+    try:
+        return json.loads(raw) if raw else None
+    except Exception:
+        return None
+
+
+def jobs_all(uid: str) -> dict:
+    r = _r()
+    out = {}
+    for k in r.keys(f"btq:{uid}:job:*"):
+        d = job_get(uid, k.split(":job:", 1)[1])
+        if d:
+            out[k.split(":job:", 1)[1]] = d
+    return out
+
+
+def cuota_publicar(uid: str, hasta_ts: float):
+    if uid:
+        _r().set(f"btq:{uid}:cuota_ia", str(hasta_ts), ex=max(60, int(hasta_ts - time.time()) + 60))
+
+
+def cuota_limpiar(uid: str):
+    if uid:
+        _r().delete(f"btq:{uid}:cuota_ia")
+
+
+def cuota_hasta(uid: str) -> float:
+    v = _r().get(f"btq:{uid}:cuota_ia")
+    try:
+        t = float(v) if v else 0.0
+    except Exception:
+        t = 0.0
+    return t if t > time.time() else 0.0
+
+
 def get_state(uid: str) -> dict:
     """Estado completo de la cola: activo, cola, pausado, info por libro."""
     r = _r()
@@ -234,8 +283,28 @@ def recover_all() -> int:
         r.delete(f"btq:{uid}:cancel_flag:{book_id}")
         _set_info(uid, book_id, "resume", 0, "Retomando el análisis tras un reinicio…",
                   r.hget(_ik(uid, book_id), "title") or "", model="")
-        resume_book_task.delay(uid, book_id)
+        try:
+            aph = json.loads(r.get(f"btq:{uid}:aphases") or "[]")
+        except Exception:
+            aph = []
+        if aph and str(aph[0]) == "3r":        # rehacer al formato nuevo: se retoma con el mismo modo, no como análisis normal
+            from app.workers.tasks import process_book_phase3
+            process_book_phase3.delay(uid, book_id, chain=True, force=True, restyle=True)
+        else:
+            resume_book_task.delay(uid, book_id)
         n += 1
+    # Trabajos sueltos que estaban en marcha (se perdieron con el reinicio): se relanzan
+    from app.workers.tasks import fix_authors_task, fill_years_task
+    for k in r.keys("btq:*:job:*"):
+        uid = k.split(":")[1]
+        nombre = k.split(":job:", 1)[1]
+        d = job_get(uid, nombre) or {}
+        if d.get("estado") in ("en cola", "ejecutando", "esperando cuota"):
+            print(f"[WORKER] Retomando el trabajo «{nombre}» de {uid}")
+            if nombre == "fix_authors":
+                fix_authors_task.apply_async(args=[uid], link=fill_years_task.si(uid))
+            elif nombre == "fill_years":
+                fill_years_task.delay(uid)
     for k in r.keys("btq:*:queue"):
         uid = k.split(":")[1]
         if not r.get(_ak(uid)):
@@ -269,6 +338,7 @@ def _pump(uid: str):
 
     # TTL de seguridad: si el worker muere, el slot se libera en 2 horas
     r.set(_ak(uid), book_id, ex=86400)
+    r.set(f"btq:{uid}:aphases", json.dumps(phases), ex=86400)     # qué se estaba haciendo, para retomarlo igual tras un reinicio
     _set_info(uid, book_id, "starting", 5, "Iniciando…", title, model="")
 
     _launch(uid, book_id, phases, title=title, force=force)

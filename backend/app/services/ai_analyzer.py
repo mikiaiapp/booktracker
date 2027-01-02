@@ -396,6 +396,11 @@ async def _call_ai(system: str, user: str, max_tokens: int = 2000, is_fast_task:
             print(f"[IA] Utilizando {m['provider']}/{m['id']}")
             text = await _complete(m, keys[m["provider"]], system, user, max_tokens)
             _ui_log(user_id, book_id, m["id"], f"{m['id']} respondió en {int(time.time() - t0)} s")
+            try:
+                from app.workers.queue_manager import cuota_limpiar
+                cuota_limpiar(user_id)
+            except Exception:
+                pass
             print(f"[IA] {m['id']} respondió en {int(time.time() - t0)} s ({len(text)} caracteres)")
             return text, m["id"]
         except Exception as e:
@@ -408,6 +413,11 @@ async def _call_ai(system: str, user: str, max_tokens: int = 2000, is_fast_task:
                 _ui_log(user_id, book_id, m["id"], f"{m['id']} sin cuota; se prueba otro modelo…")
                 _BLACKLIST[bk] = (time.time() + secs, "cuota", "quota")
                 waits.append(secs)
+                try:
+                    from app.workers.queue_manager import cuota_publicar
+                    cuota_publicar(user_id, time.time() + min(waits))
+                except Exception:
+                    pass
             elif status == 413 or any(x in err for x in ("too large", "context length", "maximum context", "reduce the length")):
                 continue  # este modelo no admite el tamaño: probar otro, sin bloquearlo
             elif status == 404 or any(x in err for x in ("not found", "decommissioned", "deprecated")):

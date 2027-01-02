@@ -107,6 +107,7 @@ export const analysisAPI = {
   ttsAudioUrl: (bookId) => `${BASE}/analysis/${bookId}/tts/audio`,
   downloadUrl: (bookId) => `${BASE}/analysis/${bookId}/download`,
   fillYears: () => api.post('/analysis/fill-years'),
+  jobs: () => api.get('/analysis/jobs'),
   repairAllEvents: () => api.post('/analysis/repair-all-events'),
 }
 

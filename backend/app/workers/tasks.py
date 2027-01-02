@@ -965,6 +965,8 @@ def fill_years_task(user_id: str):
     bibliografías de los autores; y limpia las bibliografías sin unificar. Tolerante y lenta a propósito (las fuentes limitan).
     """
     async def _fy():
+        from app.workers.queue_manager import job_set as _js
+        _js(user_id, "fill_years", "ejecutando", "Carátulas, sinopsis y años que faltan (fichas y bibliografías)…")
         from app.services.book_identifier import enrich_work, download_cover, edition_info, find_author_info, cover_by_isbn
         from app.workers.queue_manager import _r
         async for db in get_user_db(user_id):
@@ -1099,6 +1101,7 @@ def fill_years_task(user_id: str):
                             same.author_bibliography = nueva
                     await db.commit()
             print(f"[ENRIQUECER] Libros completados: {n_books}; obras de bibliografías con año nuevo: {n_bib}")
+            _js(user_id, "fill_years", "ejecutando", f"Limpieza de bibliografías pendientes… (fichas completadas: {n_books})")
 
             # Bibliografías con obras aún sin unificar (ediciones y traducciones frente a tu biblioteca)
             from app.services.biblio_dedupe import reconcile, RC_VERSION
@@ -1122,6 +1125,7 @@ def fill_years_task(user_id: str):
                         await db.commit()
                 except Exception as e:
                     print(f"[WORKER] Limpieza de la bibliografía de {b.author}: {e}")
+            _js(user_id, "fill_years", "terminado", "Carátulas, sinopsis y años completados en esta pasada")
     return run_async(_fy())
 
 
@@ -1134,6 +1138,8 @@ def fix_authors_task(self, user_id: str):
     """
     async def _fa():
         pendiente_ia = False
+        from app.workers.queue_manager import job_set
+        job_set(user_id, "fix_authors", "ejecutando", "Foto y años de vida de los autores…")
         from app.services.book_identifier import edition_info, find_author_info
         from app.services.biblio_dedupe import reconcile, RC_VERSION
         from app.services.ai_analyzer import _call_ai
@@ -1161,6 +1167,7 @@ def fix_authors_task(self, user_id: str):
                 await db.commit()
                 await asyncio.sleep(1)
             # 2) Idioma de las fichas (por ISBN, Open Library)
+            job_set(user_id, "fix_authors", "ejecutando", "Idioma de las fichas…")
             for b in books:
                 if b.language or not b.isbn or getattr(b, "shared_by_user_id", None) is not None:
                     continue
@@ -1173,6 +1180,7 @@ def fix_authors_task(self, user_id: str):
                     b.language = info["lang"]
                     await db.commit()
             # 3) Idioma real de las ediciones de cada bibliografía
+            job_set(user_id, "fix_authors", "ejecutando", "Idioma de las ediciones de cada bibliografía…")
             hechos = set()
             for b in books:
                 a = (b.author or "").lower()
@@ -1202,6 +1210,7 @@ def fix_authors_task(self, user_id: str):
                             x.author_bibliography = nueva
                     await db.commit()
             # 4) Bibliografías limpias (con la IA; si no hay cuota se reintenta en la próxima pasada)
+            job_set(user_id, "fix_authors", "ejecutando", "Limpieza de las bibliografías con la IA (repetidos y traducciones)…")
             keys = await _get_user_api_keys(user_id)
             hechos = set()
             for b in books:
@@ -1228,10 +1237,16 @@ def fix_authors_task(self, user_id: str):
         return pendiente_ia
 
     pendiente = run_async(_fa())
+    if not pendiente:
+        from app.workers.queue_manager import job_set
+        job_set(user_id, "fix_authors", "terminado", "Autores arreglados")
     if pendiente:
         # Sin cuota de IA el trabajo se queda EN ESPERA y se reintenta solo (hasta que vuelva la cuota), con el mismo sistema que las
         # fases de análisis: espera hasta el reinicio de la cuota y, si no se sabe, esperas crecientes de 2 a 30 minutos
         from app.services.ai_analyzer import segundos_hasta_cuota
         espera = max(segundos_hasta_cuota(), min(1800, 120 * (self.request.retries + 1)))
         print(f"[AUTORES] Sin cuota de IA: reintento en {espera}s (reintento {self.request.retries + 1})")
+        from app.workers.queue_manager import job_set
+        job_set(user_id, "fix_authors", "esperando cuota", "La IA no tiene cuota: la limpieza de bibliografías espera a que vuelva",
+                reintento_ts=time.time() + espera, reintentos=self.request.retries + 1)
         raise self.retry(countdown=espera, max_retries=200)

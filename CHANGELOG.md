@@ -30,6 +30,11 @@
 ### 🔒 Archivos con DRM o texto ilegible
 - Al detectar la estructura, el análisis **comprueba si el archivo tiene DRM** (EPUB con `rights.xml` o capítulos/imágenes cifrados; PDF con contraseña) **o si el texto extraído es ilegible** (menos del 70 % de letras), y se detiene con un mensaje claro («Sube una copia sin DRM») en lugar de resumir basura y gastar cuota de IA. La ofuscación de fuentes del EPUB no cuenta como DRM. No se intenta quitar ninguna protección.
 
+### 📊 Ajustes → Trabajos
+- Nueva pestaña **Trabajos** en Ajustes (se actualiza cada 5 s): **¿hay cuota de IA?** (y, si no, a qué hora se reintenta), la **cola de análisis** (libro activo, fase, modelo y los que esperan), el avance de los **resúmenes en el formato nuevo** y del **arreglo de autores** (idioma de las ediciones, bibliografías limpiadas, fotos, biografías, carátulas y sinopsis), y el estado de cada **pasada en segundo plano** (en cola, en marcha, esperando cuota, terminada). Endpoint `GET /api/analysis/jobs`.
+- Las pasadas sueltas (`fix_authors`, `fill_years`) guardan su estado en Redis y **se retoman solas tras un reinicio** (antes se perdían); el modo «rehacer al formato nuevo» también se retoma como tal (`aphases`).
+- La cuota agotada de IA se publica en Redis (`cuota_ia`) para que la vea el panel.
+
 ### ⏳ «Arreglar autores» espera la cuota
 - Si la IA no responde (sin cuota) mientras se limpian las bibliografías, **el trabajo se queda en espera y se reintenta solo** (hasta que se restablezca la cuota: espera hasta el reinicio conocido o 2-30 min crecientes, hasta 200 reintentos) en vez de terminar dejando esas bibliografías sin limpiar. La pasada de carátulas y años se ejecuta cuando termina.
 

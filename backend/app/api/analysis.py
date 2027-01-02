@@ -306,6 +306,9 @@ async def resummarize_all(
     # 1) Autores: primero se ARREGLAN (foto, idioma de las ediciones, bibliografías limpias) y después se completan carátulas y años;
     #    y solo a los que no tienen biografía (o es muy corta) se les vuelve a pedir a la IA (fase 7)
     from app.workers.tasks import fix_authors_task, fill_years_task
+    from app.workers.queue_manager import job_set
+    job_set(current_user.id, "fix_authors", "en cola", "Esperando su turno")
+    job_set(current_user.id, "fill_years", "en cola", "Se ejecuta al terminar el arreglo de autores")
     fix_authors_task.apply_async(args=[current_user.id], link=fill_years_task.si(current_user.id))
 
     por_autor = {}
@@ -343,6 +346,82 @@ async def resummarize_all(
     restyle = await _encolar_restyle(current_user.id, db)
     await db.commit()
     return {"status": "ok", "restyle": restyle, "autores": autores, "arreglo_autores": True, "rehacer": rehacer, "completar": completar, "enqueued": autores + rehacer + completar}
+
+
+@router.get("/jobs")
+async def jobs_panel(
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Estado de los trabajos en segundo plano, para Ajustes → Trabajos: IA (¿hay cuota?), cola, resúmenes al formato nuevo y autores."""
+    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    import json as _json
+    from app.workers.queue_manager import get_state, jobs_all, cuota_hasta
+    from app.core.timeutil import hora_local
+    from sqlalchemy import func as F, or_ as OR
+
+    # IA
+    ch = cuota_hasta(current_user.id)
+    ia = {"con_cuota": not ch, "reintento": hora_local(ch) if ch else None}
+
+    # Cola de análisis
+    st = get_state(current_user.id)
+    titulos = {b.id: b.title for b in (await db.execute(select(Book))).scalars().all()}
+    activo = None
+    if st.get("active"):
+        inf = (st.get("infos") or {}).get(st["active"]) or {}
+        activo = {"titulo": titulos.get(st["active"], inf.get("title", "")), "fase": inf.get("phase"), "mensaje": inf.get("msg"),
+                  "modelo": inf.get("model"), "detalle": inf.get("detail")}
+    cola = {"pausada": bool(st.get("paused")), "activo": activo,
+            "esperando": [titulos.get(e.get("book_id"), e.get("title", "")) for e in (st.get("queue") or [])][:8],
+            "n_esperando": len(st.get("queue") or [])}
+
+    # Resúmenes al formato nuevo («Apunte» al final)
+    base = [Chapter.summary_status == "done", F.length(F.coalesce(Chapter.raw_text, "")) >= 200, F.length(F.coalesce(Chapter.summary, "")) > 50]
+    propios = select(Book.id).where(Book.file_path.isnot(None), Book.file_path.notin_(["", "none", "null"]), Book.shared_by_user_id.is_(None))
+    total = (await db.execute(select(F.count(Chapter.id)).where(Chapter.book_id.in_(propios), *base))).scalar() or 0
+    nuevos = (await db.execute(select(F.count(Chapter.id)).where(
+        Chapter.book_id.in_(propios), *base, Chapter.summary.like("%Apunte:%"),
+        ~F.lower(Chapter.summary).like("en este cap%"), ~F.lower(Chapter.summary).like("en el cap%"),
+        ~F.lower(Chapter.summary).like("el cap%"), ~F.lower(Chapter.summary).like("este cap%")))).scalar() or 0
+    resumenes = {"total": total, "nuevos": nuevos, "viejos": total - nuevos}
+
+    # Autores
+    filas = (await db.execute(select(Book.author, Book.author_bibliography, Book.author_photo, Book.author_bio)
+                              .where(Book.phase3_done == True, Book.author.isnot(None)))).all()   # noqa: E712
+    vistos, a = set(), dict(autores=0, con_foto=0, con_bio=0, ed_idioma=0, ed_isbn=0, limpias=0, obras=0, sin_portada=0, sin_sinopsis=0)
+    for autor, bib, foto, bio in filas:
+        if autor in vistos:
+            continue
+        vistos.add(autor)
+        bib = [e for e in (bib or []) if isinstance(e, dict)]
+        a["autores"] += 1
+        a["con_foto"] += bool(foto)
+        a["con_bio"] += bool(bio and len(bio) >= 1000)
+        for e in bib:
+            a["obras"] += 1
+            if e.get("isbn"):
+                a["ed_isbn"] += 1
+                a["ed_idioma"] += "edlang" in e
+            a["limpias"] += e.get("rc") == 2
+            a["sin_portada"] += not e.get("cover_url")
+            a["sin_sinopsis"] += not e.get("synopsis")
+    fichas = select(F.count(Book.id)).where(Book.author.isnot(None), OR(Book.file_path.is_(None), Book.file_path.in_(["", "none", "null"])))
+    a["fichas_sin_portada"] = (await db.execute(fichas.where(OR(Book.cover_url.is_(None), Book.cover_url == ""),
+                                                             OR(Book.cover_local.is_(None), Book.cover_local == "")))).scalar() or 0
+    a["fichas_sin_idioma"] = (await db.execute(fichas.where(OR(Book.language.is_(None), Book.language == ""),
+                                                            Book.isbn.isnot(None), Book.isbn != ""))).scalar() or 0
+
+    # Trabajos sueltos
+    nombres = {"fix_authors": "Arreglar autores", "fill_years": "Completar carátulas, sinopsis y años"}
+    trabajos = []
+    for k, d in (jobs_all(current_user.id) or {}).items():
+        trabajos.append({"id": k, "nombre": nombres.get(k, k), "estado": d.get("estado"), "detalle": d.get("detalle"),
+                         "actualizado": hora_local(d.get("ts")) if d.get("ts") else None,
+                         "reintento": hora_local(d["reintento_ts"]) if d.get("reintento_ts") else None,
+                         "reintentos": d.get("reintentos")})
+    return {"ia": ia, "cola": cola, "resumenes": resumenes, "autores": a, "trabajos": trabajos, "ahora": hora_local()}
 
 
 @router.post("/fill-years")
@@ -413,12 +492,25 @@ async def get_queue_state(
     # primera vez que se abre la app tras el despliegue; después ya no se repite.
     try:
         from app.workers.queue_manager import _r as _rr
-        if _rr().set(f"btq:{current_user.id}:migr:apunte_v1", "1", nx=True):
+        if _rr().set(f"btq:{current_user.id}:migr:apunte_v2", "1", nx=True):
             n = await _encolar_restyle(current_user.id, db)
             print(f"[MIGRACIÓN] Formato «Apunte»: {n} libros en cola")
             state = get_state(current_user.id)
     except Exception as e:
         print(f"[MIGRACIÓN] {e}")
+
+    # Migración única: la pasada de «arreglar autores» que estuviera en marcha se pierde al reiniciar el servicio (el despliegue de
+    # los Trabajos); se relanza una vez. Es idempotente: retoma lo que falte (idiomas, IA, carátulas).
+    try:
+        from app.workers.queue_manager import _r as _r2, job_set as _js2
+        if _r2().set(f"btq:{current_user.id}:migr:autores_v2", "1", nx=True):
+            from app.workers.tasks import fix_authors_task as _fa, fill_years_task as _fy
+            _js2(current_user.id, "fix_authors", "en cola", "Relanzado tras el despliegue")
+            _js2(current_user.id, "fill_years", "en cola", "Se ejecuta al terminar el arreglo de autores")
+            _fa.apply_async(args=[current_user.id], link=_fy.si(current_user.id))
+            print("[MIGRACIÓN] Arreglo de autores relanzado")
+    except Exception as e:
+        print(f"[MIGRACIÓN] autores: {e}")
 
     # Regla: un libro «en proceso» SIEMPRE está en la cola (activo o esperando). Si no lo está (reinicios, cola perdida…), quedó
     # huérfano y se vuelve a encolar enseguida. Como mucho una comprobación cada 30 s y un reintento por libro cada 30 min.
