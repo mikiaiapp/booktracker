@@ -30,6 +30,9 @@
 ### 🔒 Archivos con DRM o texto ilegible
 - Al detectar la estructura, el análisis **comprueba si el archivo tiene DRM** (EPUB con `rights.xml` o capítulos/imágenes cifrados; PDF con contraseña) **o si el texto extraído es ilegible** (menos del 70 % de letras), y se detiene con un mensaje claro («Sube una copia sin DRM») en lugar de resumir basura y gastar cuota de IA. La ofuscación de fuentes del EPUB no cuenta como DRM. No se intenta quitar ninguna protección.
 
+### ⏳ «Arreglar autores» espera la cuota
+- Si la IA no responde (sin cuota) mientras se limpian las bibliografías, **el trabajo se queda en espera y se reintenta solo** (hasta que se restablezca la cuota: espera hasta el reinicio conocido o 2-30 min crecientes, hasta 200 reintentos) en vez de terminar dejando esas bibliografías sin limpiar. La pasada de carátulas y años se ejecuta cuando termina.
+
 ### 📝 Todos los resúmenes al formato nuevo («Apunte»)
 - Se rehacen los capítulos con el **formato antiguo**: los que no terminan con el «Apunte» o empiezan con «En este capítulo…» (ahora 1.074 capítulos de 31 libros). Nueva fase de cola `3r` (`restyle`): solo toca esos capítulos, el libro sigue «analizado» mientras tanto y, si la IA falla, se conserva el resumen anterior. Sin cuota, la cola espera y sigue sola.
 - **Se lanza sola una vez** la primera vez que se abre la app tras el despliegue (migración `apunte_v1`), y «Noche de trabajo» también la incluye por si queda algo.

@@ -1125,14 +1125,15 @@ def fill_years_task(user_id: str):
     return run_async(_fy())
 
 
-@celery_app.task(name="fix_authors_task")
-def fix_authors_task(user_id: str):
+@celery_app.task(name="fix_authors_task", bind=True)
+def fix_authors_task(self, user_id: str):
     """
     Arregla los autores: foto y años de vida, idioma de las fichas, idioma real de las ediciones de cada bibliografía (las que son
     de otro idioma se marcan y recuperan su título real) y bibliografías limpias (repetidos, antologías, traducciones con la IA).
     Es lo que hace el botón «Noche de trabajo» con los autores, antes de completar carátulas y años.
     """
     async def _fa():
+        pendiente_ia = False
         from app.services.book_identifier import edition_info, find_author_info
         from app.services.biblio_dedupe import reconcile, RC_VERSION
         from app.services.ai_analyzer import _call_ai
@@ -1210,14 +1211,27 @@ def fix_authors_task(user_id: str):
                     continue
                 hechos.add(a)
                 mios = [{"title": x.title, "year": x.year, "language": x.language} for x in books if (x.author or "").lower() == a]
+                st = {"ok": True}
                 try:
-                    limpia = await reconcile(bib, mios, b.author, _call_ai, api_keys=keys, status={"ok": True})
+                    limpia = await reconcile(bib, mios, b.author, _call_ai, api_keys=keys, status=st)
                     if limpia:
                         for x in books:
                             if (x.author or "").lower() == a:
                                 x.author_bibliography = limpia
                         await db.commit()
                 except Exception as e:
+                    st["ok"] = False
                     print(f"[WORKER] Arreglo de la bibliografía de {b.author}: {e}")
-            print("[AUTORES] Arreglo de autores terminado")
-    return run_async(_fa())
+                if not st["ok"]:
+                    pendiente_ia = True     # la IA no respondió (p. ej. sin cuota): este autor queda para el siguiente intento
+            print("[AUTORES] Arreglo de autores: " + ("pendiente de la IA" if pendiente_ia else "terminado"))
+        return pendiente_ia
+
+    pendiente = run_async(_fa())
+    if pendiente:
+        # Sin cuota de IA el trabajo se queda EN ESPERA y se reintenta solo (hasta que vuelva la cuota), con el mismo sistema que las
+        # fases de análisis: espera hasta el reinicio de la cuota y, si no se sabe, esperas crecientes de 2 a 30 minutos
+        from app.services.ai_analyzer import segundos_hasta_cuota
+        espera = max(segundos_hasta_cuota(), min(1800, 120 * (self.request.retries + 1)))
+        print(f"[AUTORES] Sin cuota de IA: reintento en {espera}s (reintento {self.request.retries + 1})")
+        raise self.retry(countdown=espera, max_retries=200)

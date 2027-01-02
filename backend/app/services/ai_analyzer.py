@@ -334,6 +334,13 @@ def _secs_to_daily_reset(prov: str) -> int:
     return max(3600 // 2, int((nxt - loc).total_seconds()))
 
 
+def segundos_hasta_cuota() -> int:
+    """Segundos hasta que el primer modelo sin cuota vuelva a estar disponible (0 si no hay ninguno bloqueado por cuota)."""
+    ahora = time.time()
+    esperas = [v[0] - ahora for v in _BLACKLIST.values() if v[0] > ahora and len(v) > 2 and v[2] == "quota"]
+    return int(min(esperas)) + 5 if esperas else 0
+
+
 def _quota_wait(err: str, prov: str) -> Tuple[int, bool]:
     """(segundos de espera, límite diario) a partir del mensaje de error."""
     wait = 0

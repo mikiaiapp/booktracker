@@ -218,3 +218,16 @@ class FormatoDelResumen(unittest.TestCase):
         self.assertFalse(_necesita_estilo(N(summary=largo + "\n\nApunte: pista importante.", **base)))
         self.assertFalse(_necesita_estilo(N(summary=largo, raw_text="corto", summary_status="done")))   # sin texto
         self.assertFalse(_necesita_estilo(N(summary=largo, raw_text="x" * 500, summary_status="skipped")))
+
+
+class EsperaPorCuota(unittest.TestCase):
+    def test_segundos_hasta_cuota(self):
+        import time
+        from app.services import ai_analyzer as A
+        A._BLACKLIST.clear()
+        self.assertEqual(A.segundos_hasta_cuota(), 0)
+        A._BLACKLIST["k1"] = (time.time() + 600, "cuota", "quota")
+        A._BLACKLIST["k2"] = (time.time() + 90, "cuota", "quota")
+        A._BLACKLIST["k3"] = (time.time() + 30, "no disponible", "dead")     # no cuenta: no es de cuota
+        self.assertTrue(90 <= A.segundos_hasta_cuota() <= 100)
+        A._BLACKLIST.clear()
