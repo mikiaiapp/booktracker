@@ -83,6 +83,34 @@ def job_set(uid: str, name: str, estado: str, detalle: str = "", **extra):
     if estado == "ejecutando" and not d.get("inicio"):
         d["inicio"] = time.time()
     _r().set(f"btq:{uid}:job:{name}", json.dumps(d), ex=14 * 86400)
+    # Avisos propios: cuota agotada, trabajo terminado y cuota de vuelta
+    if estado == "esperando cuota":
+        avisar_cuota_agotada(uid)
+    elif estado == "terminado" and prev.get("estado") != "terminado":
+        etiqueta = {"fix_authors": "Arreglo de autores", "fill_years": "Carátulas, sinopsis y años"}.get(name, name)
+        _avisar("trabajo_terminado", uid, f"{etiqueta}: terminado", detalle)
+        avisar_cuota_vuelta(uid)
+
+
+def _avisar(evento: str, uid: str, titulo: str, cuerpo: str = ""):
+    try:
+        from app.services.notificar import notificar_fondo
+        notificar_fondo(uid, evento, titulo, cuerpo)
+    except Exception as e:
+        print(f"[NOTIF] {type(e).__name__}")
+
+
+def avisar_cuota_agotada(uid: str, reintento_ts: float = 0):
+    """Una sola vez por episodio: mientras dure la falta de cuota no se repite."""
+    if uid and _r().set(f"btq:{uid}:notif:cuota_off", "1", nx=True, ex=21600):
+        cuando = f" Se reintenta hacia las {time.strftime('%H:%M', time.localtime(reintento_ts))}." if reintento_ts else ""
+        _avisar("cuota_agotada", uid, "La IA se ha quedado sin cuota", "Los trabajos esperan y se retomarán solos." + cuando)
+
+
+def avisar_cuota_vuelta(uid: str):
+    """Solo si antes se avisó de que faltaba; se llama cuando el trabajo vuelve a avanzar de verdad."""
+    if uid and _r().delete(f"btq:{uid}:notif:cuota_off"):
+        _avisar("cuota_restablecida", uid, "La cuota de IA se ha restablecido", "Los trabajos pendientes se retoman.")
 
 
 def job_get(uid: str, name: str):

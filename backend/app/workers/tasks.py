@@ -194,12 +194,18 @@ def _run_phase(task, phase: str, user_id: str, book_id: str, coro_fn):
     if task.request.retries > 0:
         update_progress(user_id, book_id, phase, None, "IA disponible de nuevo: se retoma el análisis", model="Reanudando")
     try:
-        return run_async(coro_fn())
+        res = run_async(coro_fn())
+        if task.request.retries > 0:
+            from app.workers.queue_manager import avisar_cuota_vuelta
+            avisar_cuota_vuelta(user_id)   # la fase ha avanzado tras esperar: la cuota ha vuelto
+        return res
     except QuotaRetry as qr:
         # La hora de reintento del aviso es la REAL: la espera efectiva (creciente) puede ser mayor que la de la cuota
         espera = max(int(qr.wait_seconds), min(1800, 120 * (task.request.retries + 1)))
         msg = re.sub(r"\s*Reintento a las \d\d:\d\d", "", qr.message.replace("Sin IA disponible: ", "")).rstrip(". ")
         update_progress(user_id, book_id, phase, None, f"{msg}. Reintento a las {hora_local(time.time() + espera)}", model="Agotado")
+        from app.workers.queue_manager import avisar_cuota_agotada
+        avisar_cuota_agotada(user_id, time.time() + espera)
         if task.request.retries >= MAX_QUOTA_RETRIES:
             async def _giveup():
                 async for db in get_user_db(user_id):

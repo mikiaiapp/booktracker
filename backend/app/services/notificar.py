@@ -16,8 +16,13 @@ EVENTOS = {
     "libro_completo": "Un libro termina su análisis",
     "libro_error": "Un libro falla o queda incompleto",
     "cola_vacia": "La cola de análisis se vacía",
+    "trabajo_terminado": "Un trabajo de Ajustes → Trabajos termina (autores, carátulas…)",
+    "cuota_agotada": "La IA se queda sin cuota y los trabajos esperan",
+    "cuota_restablecida": "La cuota de IA vuelve y se retoma el trabajo",
 }
-PREFS_DEFECTO = {"eventos": {e: {"app": True, "webhook": False, "telegram": False} for e in EVENTOS}, "webhook_url": "", "telegram_chat_id": ""}
+# Los eventos que el usuario aún no ha configurado avisan en la campana y, si tiene bot, también en Telegram
+_DEF = {"app": True, "webhook": False, "telegram": True}
+PREFS_DEFECTO = {"eventos": {e: dict(_DEF) for e in EVENTOS}, "webhook_url": "", "telegram_chat_id": ""}
 
 
 def leer_prefs(raw) -> dict:
@@ -28,7 +33,7 @@ def leer_prefs(raw) -> dict:
         data = {}
     for e in EVENTOS:
         d = (data.get("eventos") or {}).get(e) or {}
-        prefs["eventos"][e] = {"app": bool(d.get("app", True)), "webhook": bool(d.get("webhook", False)), "telegram": bool(d.get("telegram", False))}
+        prefs["eventos"][e] = {"app": bool(d.get("app", _DEF["app"])), "webhook": bool(d.get("webhook", _DEF["webhook"])), "telegram": bool(d.get("telegram", _DEF["telegram"]))}
     prefs["webhook_url"] = str(data.get("webhook_url") or "").strip()
     prefs["telegram_chat_id"] = str(data.get("telegram_chat_id") or "").strip()
     return prefs
@@ -60,7 +65,7 @@ async def notificar(user_id: str, evento: str, titulo: str, cuerpo: str = "", bo
         if not user:
             return
         prefs = leer_prefs(getattr(user, "notif_prefs", None))
-        p = prefs["eventos"].get(evento, {"app": True, "webhook": False, "telegram": False})
+        p = prefs["eventos"].get(evento, dict(_DEF))
         if p["app"] or forzar:
             async for db in get_user_db(user_id):
                 db.add(Notification(evento=evento, titulo=titulo[:200], cuerpo=cuerpo[:1000], book_id=book_id))
