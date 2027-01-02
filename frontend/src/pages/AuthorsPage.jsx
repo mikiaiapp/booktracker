@@ -622,7 +622,7 @@ export default function AuthorsPage() {
                   const noAnalizados = marcadas.filter(i => !i.foreign && !i.moderna)
                   const extranjeras = marcadas.filter(i => i.foreign || i.moderna)
 
-                  const tarjetaNo = (item, i) => {
+                  const tarjeta = (item, i) => {
                     const key = item.isbn || item.title
                     const isCreating = creating[key]
                     const contenido = (
@@ -633,6 +633,9 @@ export default function AuthorsPage() {
                         <div className="ref-info">
                           <h4 className="ref-title">{item.title}</h4>
                           {item.year && <span className="ref-year">{item.year}</span>}
+                          {item.analizado
+                            ? <span className="status-pill analizado">✓ ANALIZADO</span>
+                            : <span className="status-pill fuera">○ NO ANALIZADO</span>}
                           {item.foreign && <span className="status-pill fuera">Edición en {IDIOMAS[item.edlang] || item.edlang || 'otro idioma'}</span>}
                           {!item.foreign && item.moderna && <span className="status-pill fuera">Edición moderna / antología</span>}
                           {item.synopsis && <p className="ref-synopsis">{item.synopsis}</p>}
@@ -640,7 +643,7 @@ export default function AuthorsPage() {
                       </>
                     )
                     return item.libro ? (
-                      <Link key={i} to={`/book/${item.libro.id}`} className="ref-item" style={{ textDecoration: 'none', position: 'relative' }}>
+                      <Link key={i} to={`/book/${item.libro.id}`} className={`ref-item ${item.analizado ? 'ref-analizado' : ''}`} style={{ textDecoration: 'none', position: 'relative' }}>
                         {contenido}
                       </Link>
                     ) : (
@@ -667,41 +670,25 @@ export default function AuthorsPage() {
                     <>
                       <div className="biblio-summary">
                         <span className="biblio-chip analizado">✓ {analizados.length} analizado{analizados.length === 1 ? '' : 's'}</span>
-                        <span className="biblio-chip fuera">○ {todasNo.length} no analizado{todasNo.length === 1 ? '' : 's'}</span>
+                        <span className="biblio-chip fuera">○ {noAnalizados.length} no analizado{noAnalizados.length === 1 ? '' : 's'}</span>
                       </div>
 
-                      {biblioFilter !== 'unanalyzed' && analizados.length > 0 && (
-                        <div className="biblio-subcategory">
-                          <h4>Analizados</h4>
-                          <div className="refs-grid">
-                            {analizados.map(book => (
-                              <Link key={book.id} to={`/book/${book.id}`} className="ref-item ref-analizado" style={{ textDecoration: 'none', position: 'relative' }}>
-                                <div className="ref-cover">
-                                  <BookCover src={coverSrc(book)} isbn={book.isbn} title={book.title} author={selected.name} alt={book.title} size={60} />
-                                </div>
-                                <div className="ref-info">
-                                  <h4 className="ref-title">{book.title}</h4>
-                                  {book.year && <span className="ref-year">{book.year}</span>}
-                                  <span className="status-pill analizado">✓ ANALIZADO</span>
-                                  {book.synopsis && <p className="ref-synopsis">{book.synopsis}</p>}
-                                </div>
-                              </Link>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {biblioFilter !== 'analyzed' && todasNo.length > 0 && (
-                        <div className="biblio-subcategory" style={{ marginTop: '2rem' }}>
-                          <h4>No analizados</h4>
-                          <div className="refs-grid">{noAnalizados.map(tarjetaNo)}</div>
-                          {extranjeras.length > 0 && (
-                            <details style={{ marginTop: '1.25rem' }}>
-                              <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Ediciones en otros idiomas y ediciones modernas ({extranjeras.length})</summary>
-                              <div className="refs-grid" style={{ marginTop: '0.75rem' }}>{extranjeras.map(tarjetaNo)}</div>
-                            </details>
-                          )}
-                        </div>
+                      {(() => {
+                        // UNA sola lista, del más moderno al más antiguo; cada libro dice si está analizado o no
+                        const deLibro = (book) => ({
+                          title: book.title, year: book.year, isbn: book.isbn, cover_url: coverSrc(book) || book.cover_url,
+                          synopsis: book.synopsis, libro: book, analizado: true,
+                        })
+                        const lista = [...analizados.map(deLibro), ...noAnalizados]
+                          .filter(i => biblioFilter === 'all' || (biblioFilter === 'analyzed' ? i.analizado : !i.analizado))
+                          .sort((x, y) => (y.year || 0) - (x.year || 0))
+                        return lista.length > 0 && <div className="refs-grid">{lista.map(tarjeta)}</div>
+                      })()}
+                      {biblioFilter !== 'analyzed' && extranjeras.length > 0 && (
+                        <details style={{ marginTop: '1.5rem' }}>
+                          <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Ediciones en otros idiomas y ediciones modernas ({extranjeras.length})</summary>
+                          <div className="refs-grid" style={{ marginTop: '0.75rem' }}>{extranjeras.map(tarjeta)}</div>
+                        </details>
                       )}
                     </>
                   )

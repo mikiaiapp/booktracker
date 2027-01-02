@@ -23,7 +23,10 @@
 ### 🔒 Archivos con DRM o texto ilegible
 - Al detectar la estructura, el análisis **comprueba si el archivo tiene DRM** (EPUB con `rights.xml` o capítulos/imágenes cifrados; PDF con contraseña) **o si el texto extraído es ilegible** (menos del 70 % de letras), y se detiene con un mensaje claro («Sube una copia sin DRM») en lugar de resumir basura y gastar cuota de IA. La ofuscación de fuentes del EPUB no cuenta como DRM. No se intenta quitar ninguna protección.
 
-### 👤 Autores: dos bloques
+### 👤 Autores: una sola lista
+- La bibliografía de cada autor es **una sola lista ordenada del más moderno al más antiguo**, y cada libro indica si está **✓ ANALIZADO** o **○ NO ANALIZADO** (con carátula, año y sinopsis). Los filtros «Todos / Analizados / No analizados» siguen; las ediciones en otros idiomas y las modernas, en un desplegable al final.
+
+### 👤 Autores: dos bloques (sustituido por la lista única)
 - La bibliografía de cada autor se muestra en **solo dos bloques: «Analizados» y «No analizados»**. «No analizados» junta las fichas de tu biblioteca sin analizar y las obras del autor que aún no tienes, sin repetir, cada una con carátula, año y sinopsis (las ediciones en otros idiomas, en un desplegable al final). Desaparece la distinción «en mi biblioteca sin analizar» / «fuera de la biblioteca».
 - **Corregido:** la lista de autores no enviaba a la pantalla los alias, ISBN y el idioma de las ediciones, así que la unión de traducciones y el desplegable de ediciones en otros idiomas no podían funcionar.
 
