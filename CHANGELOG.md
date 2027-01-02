@@ -5,6 +5,7 @@
 ## [2.14.0] - 2027-01-02
 
 ### 🔧 Cola del formato nuevo
+- Trabajos: botón para detener una pasada de autores (que ocupa el único hueco del worker) y darla por reanudable más tarde.
 - **Arreglo importante:** la consulta de la cola daba por terminado el libro en marcha si ya estaba completo (los del formato nuevo, autores o podcast), saltaba al siguiente y abortaba el trabajo sin hacer nada; por eso la cola «pasaba muy rápido». Ahora solo limpia restos viejos (sin novedades desde hace 15 min y sin trabajo propio en marcha).
 - Se relanza sola si queda parada con resúmenes por hacer; el lote de apuntes se reintenta 3 veces (antes un fallo de la IA se tragaba y el libro pasaba por la cola sin completarse) y, si la IA no responde, la cola espera y retoma. Trabajos muestra el estado del worker y un botón «Relanzar la cola ahora». En la cola de la Biblioteca, estas entradas explican lo que hacen en vez de mostrar las seis bolas.
 

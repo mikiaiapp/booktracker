@@ -112,6 +112,8 @@ export const analysisAPI = {
   fillYears: () => api.post('/analysis/fill-years'),
   jobs: () => api.get('/analysis/jobs'),
   relanzarCola: () => api.post('/analysis/relanzar-cola'),
+  pararPasada: (nombre) => api.post(`/analysis/jobs/${nombre}/parar`),
+  reanudarPasada: (nombre) => api.post(`/analysis/jobs/${nombre}/reanudar`),
   repairAllEvents: () => api.post('/analysis/repair-all-events'),
 }
 

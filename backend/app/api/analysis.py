@@ -526,10 +526,52 @@ async def fill_years(current_user: User = Depends(get_current_user)):
     """Busca en segundo plano el año de publicación de los libros y obras sin él."""
     from app.workers.tasks import fill_years_task
     from app.workers.queue_manager import _r
+    from app.workers.queue_manager import job_get
+    if (job_get(current_user.id, "fill_years") or {}).get("estado") == "detenido":
+        return {"status": "detenido"}       # la paró Miki a mano: no se relanza sola al abrir la app
     if not _r().set(f"btq:{current_user.id}:fill_years:2027-01-02b", "1", nx=True, ex=3600):
         return {"status": "reciente"}       # como mucho una pasada por hora
     t = fill_years_task.delay(current_user.id)
     return {"status": "processing", "task_id": t.id}
+
+
+_TAREAS_PASADA = {"fix_authors": "fix_authors_task", "fill_years": "fill_years_task"}
+
+
+@router.post("/jobs/{nombre}/parar")
+async def parar_pasada(nombre: str, current_user: User = Depends(get_current_user)):
+    """Detiene una pasada de autores (la que tiene el único hueco del worker) para que avance la cola. Es idempotente: al reanudarla
+    retoma lo que falte, no se pierde nada."""
+    if nombre not in _TAREAS_PASADA:
+        raise HTTPException(404, "Pasada desconocida")
+    from app.workers.celery_app import celery_app
+    from app.workers.queue_manager import job_set
+
+    def _parar():
+        i = celery_app.control.inspect(timeout=2)
+        tareas = [t for v in list((i.active() or {}).values()) + list((i.reserved() or {}).values()) for t in v]
+        ids = [t["id"] for t in tareas if t.get("name") == _TAREAS_PASADA[nombre]]
+        for tid in ids:
+            celery_app.control.revoke(tid, terminate=True, signal="SIGTERM")
+        return len(ids)
+
+    n = await asyncio.to_thread(_parar)
+    job_set(current_user.id, nombre, "detenido", "Detenida a mano desde Trabajos; se retoma con «Reanudar»")
+    return {"detenidas": n}
+
+
+@router.post("/jobs/{nombre}/reanudar")
+async def reanudar_pasada(nombre: str, current_user: User = Depends(get_current_user)):
+    if nombre not in _TAREAS_PASADA:
+        raise HTTPException(404, "Pasada desconocida")
+    from app.workers.tasks import fix_authors_task, fill_years_task
+    from app.workers.queue_manager import job_set
+    job_set(current_user.id, nombre, "en cola", "Reanudada a mano")
+    if nombre == "fix_authors":
+        fix_authors_task.apply_async(args=[current_user.id], link=fill_years_task.si(current_user.id))
+    else:
+        fill_years_task.delay(current_user.id)
+    return {"status": "en cola"}
 
 
 @router.post("/repair-all-events")

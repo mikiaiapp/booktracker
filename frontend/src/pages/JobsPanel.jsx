@@ -17,6 +17,7 @@ function Barra({ hecho, total, etiqueta }) {
 
 function Estado({ estado }) {
   if (estado === 'terminado') return <span className="job-pill ok"><CheckCircle2 size={13} /> Terminado</span>
+  if (estado === 'detenido') return <span className="job-pill idle"><PauseCircle size={13} /> Detenida</span>
   if (estado === 'interrumpido') return <span className="job-pill wait"><PauseCircle size={13} /> Interrumpido</span>
   if (estado === 'esperando cuota') return <span className="job-pill wait"><PauseCircle size={13} /> Esperando cuota</span>
   if (estado === 'ejecutando') return <span className="job-pill run"><Loader2 size={13} className="spin" /> En marcha</span>
@@ -48,9 +49,10 @@ export default function JobsPanel() {
 
   // Lo que el worker ejecuta de verdad (hace una sola cosa a la vez), con nombres legibles
   const ETIQUETAS = { fill_years_task: ['fill_years', 'Completar carátulas, sinopsis y años'], fix_authors_task: ['fix_authors', 'Arreglar autores'] }
+  const accion = async (fn, ok) => { try { await fn(); alert(ok) } catch { alert('No se pudo hacer') } }
   const ahora = (worker?.activas || []).map(t => {
     const e = ETIQUETAS[t.nombre]
-    if (e) return { libro: false, etiqueta: e[1], detalle: trabajos.find(x => x.id === e[0])?.detalle, minutos: t.minutos }
+    if (e) return { libro: false, id: e[0], etiqueta: e[1], detalle: trabajos.find(x => x.id === e[0])?.detalle, minutos: t.minutos }
     return { libro: Boolean(cola.activo), etiqueta: t.nombre, minutos: t.minutos }
   }).filter(t => !t.libro || cola.activo)
   if (ahora.length === 0 && cola.activo && cola.activo.hace_seg <= 90) ahora.push({ libro: true })   // sin datos del worker: se fía del libro activo
@@ -96,6 +98,11 @@ export default function JobsPanel() {
                 <div className="job-barra-vivo"><div className="job-barra-vivo-relleno" style={{ width: '100%' }} /></div>
                 {t.detalle && <p className="job-nota">{t.detalle}</p>}
                 <p className="job-ok">● En marcha{t.minutos != null ? ` desde hace ${t.minutos} min` : ''}</p>
+                <p className="job-nota">Es una pasada larga sobre los datos de los autores (consulta fuentes externas que limitan el ritmo). Mientras corre, los resúmenes esperan.</p>
+                {t.id && <button className="premium-btn secondary" style={{ justifyContent: 'center' }}
+                  onClick={() => window.confirm('Se detiene esta pasada para que avance la cola de resúmenes. No se pierde nada: al reanudarla retoma lo que falte. ¿Detenerla?') && accion(() => analysisAPI.pararPasada(t.id), 'Pasada detenida. Reanúdala desde «En cola» cuando acabe la cola de resúmenes.')}>
+                  Detener esta pasada y dar paso a los resúmenes
+                </button>}
               </div>
             ))}
         {colaEsperaWorker && (
@@ -110,11 +117,14 @@ export default function JobsPanel() {
           {colaEsperaWorker && <li><span>{cola.activo.titulo} · {PASOS[cola.activo.fase] || 'Resúmenes'}</span><span className="job-pill idle">Siguiente</span></li>}
           {cola.esperando.map((t, i) => <li key={i}><span>{t}</span><span className="job-num">#{i + 1 + (colaEsperaWorker ? 1 : 0)}</span></li>)}
           {cola.n_esperando > cola.esperando.length && <li><span className="job-nota">… y {cola.n_esperando - cola.esperando.length} libros más</span></li>}
-          {trabajos.filter(t => ['en cola', 'interrumpido'].includes(t.estado)).map(t => (
-            <li key={t.id}><span>{t.nombre}{t.estado === 'interrumpido' ? <span className="job-nota"> · sin actividad desde las {t.actualizado}; se vuelve a lanzar con «Relanzar la cola ahora»</span> : ''}</span><Estado estado={t.estado} /></li>
+          {trabajos.filter(t => ['en cola', 'interrumpido', 'detenido'].includes(t.estado)).map(t => (
+            <li key={t.id}><span>{t.nombre}{t.estado === 'interrumpido' ? <span className="job-nota"> · sin actividad desde las {t.actualizado}; se vuelve a lanzar con «Relanzar la cola ahora»</span> : ''}</span>
+              {t.estado === 'detenido'
+                ? <button className="premium-btn secondary" onClick={() => accion(() => analysisAPI.reanudarPasada(t.id), 'Pasada reanudada: se ejecutará cuando el worker quede libre.')}>Reanudar</button>
+                : <Estado estado={t.estado} />}</li>
           ))}
         </ol>
-        {!colaEsperaWorker && cola.n_esperando === 0 && !trabajos.some(t => ['en cola', 'interrumpido'].includes(t.estado)) && <p className="job-nota">No hay nada esperando turno.</p>}
+        {!colaEsperaWorker && cola.n_esperando === 0 && !trabajos.some(t => ['en cola', 'interrumpido', 'detenido'].includes(t.estado)) && <p className="job-nota">No hay nada esperando turno.</p>}
         {cola.pausada && <p className="job-wait">La cola está pausada.</p>}
 
         <h4 className="job-sub">Formato nuevo de los resúmenes</h4>
@@ -158,8 +168,8 @@ export default function JobsPanel() {
 
       <section className="job-card">
         <h3><span className="job-num-sec">4</span> Historial de pasadas <span className="job-sec-nota">(terminadas o esperando cuota)</span></h3>
-        {trabajos.filter(t => !['ejecutando', 'en cola', 'interrumpido'].includes(t.estado)).length === 0 && <p className="job-nota">Ninguna pasada terminada todavía.</p>}
-        {trabajos.filter(t => !['ejecutando', 'en cola', 'interrumpido'].includes(t.estado)).map(t => (
+        {trabajos.filter(t => !['ejecutando', 'en cola', 'interrumpido', 'detenido'].includes(t.estado)).length === 0 && <p className="job-nota">Ninguna pasada terminada todavía.</p>}
+        {trabajos.filter(t => !['ejecutando', 'en cola', 'interrumpido', 'detenido'].includes(t.estado)).map(t => (
           <div key={t.id} className="job-row">
             <div className="job-row-top"><strong>{t.nombre}</strong><Estado estado={t.estado} /></div>
             <p className="job-nota">{t.detalle}{t.estado === 'esperando cuota' && t.reintento ? ` · próximo intento sobre las ${t.reintento}` : ''}{t.actualizado ? ` · actualizado a las ${t.actualizado}` : ''}</p>
